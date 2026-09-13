@@ -1,0 +1,255 @@
+# How VR-Steer works internally
+
+Design decisions, failure modes and the reasoning behind them. You do not
+need any of this to *use* VR-Steer — see the [README](../README.md) for that.
+
+---
+
+## Running the receiver automatically (no terminal)
+
+This is the manual/development path; the installer above does all of it for
+you. [pc/tray_app.py](pc/tray_app.py) runs the same `receiver.py` loop with no
+console window — a tray icon instead, plus a log file and balloon notifications
+for errors. The Bonjour advertising, UDP listening, vJoy feed, 0.5s failsafe and
+busy-port handling are all unchanged; only where the output goes is different.
+
+**Build the exe:**
+
+```powershell
+pip install -r pc
+equirements.txt
+python pcuild_exe.py
+```
+
+Produces `pc\dist\WheelBridge.exe` (~24 MB, no Python needed to run it).
+Double-click it once to confirm a tray icon appears.
+
+**Install auto-start:**
+
+```powershell
+python pc\install_autostart.py
+```
+
+That drops a shortcut in
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\WheelBridge.lnk`.
+
+**Remove auto-start:**
+
+```powershell
+python pc\install_autostart.py --remove     # or untick it in Task Manager > Startup
+python pc\install_autostart.py --status     # check what's currently installed
+```
+
+Removing the shortcut doesn't stop a copy that's already running — quit that
+from the tray menu.
+
+### Tray menu
+
+Right-click the icon for the current status, the last steering/accel/brake
+values with packet rate, and the vJoy state; plus **Show status notification**,
+**Open log file**, and **Quit**. The icon is grey at startup, amber while
+waiting for the phone, green while packets are flowing, red on error.
+
+### Startup timing at login
+
+The receiver used to fail hard if anything it needed wasn't ready yet. At
+Windows login that meant it died before writing a single log line, so an
+autostart failure left nothing at all to diagnose. Now:
+
+- The process logs `--- WheelBridge process starting ---` **before importing
+  anything**, so even a crash during imports is recorded with a full traceback.
+  `sys.excepthook` and `threading.excepthook` catch anything later.
+- It waits `STARTUP_DELAY` (5s) before touching the network or vJoy.
+- Binding the UDP port, registering Bonjour and opening vJoy are retried every
+  `STARTUP_RETRY_INTERVAL` (3s) for `STARTUP_RETRY_WINDOW` (60s), logging each
+  failure with its cause.
+- After that window it keeps retrying every `SLOW_RETRY_INTERVAL` (30s)
+  indefinitely rather than exiting, so it recovers unattended if a VPN, network
+  adapter or a competing instance sorts itself out later.
+- vJoy is treated as a *soft* requirement: it's retried during the 60s window,
+  but past that the receiver comes up in print-only mode as it always did,
+  rather than waiting forever for a driver that may not be installed.
+
+All constants are at the top of [pc/receiver.py](pc/receiver.py). The 0.5s
+data-dropout failsafe is untouched — that's runtime behaviour, not startup.
+
+### vJoy recovers for the whole session
+
+vJoy can be reclaimed by other software at any time — joy.cpl's test panel, a
+game's controls screen, vJoyConf, a driver restart. Losing it used to drop the
+receiver into print-only mode permanently, fixable only by restarting.
+
+Now a loss arms the same retry cadence the startup path uses
+(`STARTUP_RETRY_INTERVAL` for the first `STARTUP_RETRY_WINDOW`, then
+`SLOW_RETRY_INTERVAL`, indefinitely). Each attempt is logged, and recovery logs
+`vJoy reconnected after N attempt(s)` and raises a notification. Everything else
+— UDP receipt, Bonjour, the failsafe, the live values — carries on untouched
+while the device is down.
+
+The same arming happens when the receiver *starts* without a device, so a
+print-only start also keeps trying rather than staying dead.
+
+**Why the loss looked like it was caused by the phone connecting:** vJoy is only
+written when there is something to write. After the startup probe, the next
+write is the first packet from the phone. Anything that reclaimed the device in
+between was invisible until that moment — so the phone connecting was when the
+problem was *noticed*, not what caused it. Detection is still at first write;
+what changed is that it now recovers instead of giving up.
+
+### Only one instance runs at a time
+
+The retry logic above can't tell "the network stack isn't up yet" from "another
+copy already owns the port" — both surface as a bind failure, and retrying is
+only right for the first. So a **named mutex** is taken before any of that
+starts:
+
+- Acquired → carry on into the settle delay and readiness retries as normal.
+- Already held → log `another instance is already running (pid N) -- exiting`
+  and quit immediately, no retrying.
+
+Windows releases a mutex when the owning process dies *however* it dies, so a
+Task Manager kill leaves nothing stale behind and the next launch starts
+cleanly. The `wheelbridge.pid` file beside the log is advisory only — it exists
+so the log can name the holder, and never decides anything.
+
+This applies to `WheelBridge.exe`. Running `python pc
+eceiver.py` by hand is
+unaffected: it's a visible console you can Ctrl+C, not something that can pile
+up invisibly.
+
+### Where errors go now
+
+There's no console, so problems surface two ways:
+
+- **A balloon notification** for anything that would have been fatal or
+  invisible — vJoy unavailable, port already in use, an unexpected crash.
+- **A log file** at `%LOCALAPPDATA%\VR-Steer\wheelbridge.log`, rotated at 1 MB.
+  It records startup, the phone connecting, failsafe events, malformed packets,
+  and a one-line heartbeat each minute while traffic flows.
+
+Malformed packets are logged but deliberately never raise a balloon — a burst of
+them would otherwise bury the desktop.
+
+If the port is already in use (say you also started `receiver.py` by hand), the
+new copy shows the balloon, writes the reason to the log, and exits rather than
+sitting in the tray doing nothing.
+
+### Startup folder, not a Windows Service
+
+A Service runs in session 0, which has no interactive desktop: there'd be no
+tray icon at all, and feeding a vJoy device from session 0 is unreliable. Both
+halves of this need to live in your logged-in session, which is what the Startup
+folder gives — and it stays visible in Task Manager > Startup, so it's easy to
+find and disable later.
+
+## Notes on choices
+
+- **Steering range:** full lock at 45° of tilt each way
+  (`MotionManager.fullLockAngle`). A starting guess — tuning belongs to Phase 3.
+- **Roll wrap:** held like a wheel the phone's roll sits near ±π, where the
+  value wraps. `normalize` folds the delta back into ±π first, otherwise
+  crossing that point snaps steering to full opposite lock.
+- **Pedals** use a zero-distance `DragGesture`, not `Button`, so the value stays
+  `true` for as long as your finger is down.
+- **Dropout failsafe:** if no packet arrives for 0.5s (`SIGNAL_TIMEOUT`), the X
+  axis recentres and both buttons release. Without it, a WiFi drop mid-corner
+  would leave the wheel pinned at full lock. The console prints
+  `-- signal lost, recentered --`, then `-- signal back --` when packets resume.
+- **vJoy unavailable** degrades to print-only rather than exiting, so a vJoy
+  problem stays distinguishable from a phone problem.
+- **No `SO_REUSEADDR`:** on Windows it would let a second copy of the script
+  bind the same port and silently steal half the packets. It now fails loudly.
+- **`DriverMatch()` is not called** — pyvjoy's binding for it is broken and
+  segfaults (access violation) on this setup. Everything else in the library
+  works fine.
+- **Don't hardcode `127.0.0.1` in test scripts.** This machine runs Microsoft
+  Store Python, which lives in an AppContainer with loopback isolation: UDP to
+  `127.0.0.1:5005` is silently dropped, while the same packet to the LAN address
+  arrives fine. `fake_sender.py` is immune because it uses Bonjour discovery,
+  which returns the LAN address — another reason discovery beats a hardcoded IP.
+
+## What was verified here, and what wasn't
+
+**Phase 1:** Bonjour discovery resolved host and port automatically; 115/115
+streamed packets arrived and printed; malformed packets are skipped without
+killing the receiver; a duplicate receiver fails loudly. Steering normalization
+checked against a port of the Swift function, including the wrap case.
+
+**Phase 2**, driven with a UDP stand-in for the phone and read back through
+`winmm.joyGetPosEx` — the same API the Game Controllers panel uses:
+
+| Check | Result |
+|---|---|
+| X axis moves left < centre < right | PASS |
+| Full left / right hit axis min / max | PASS |
+| Centre lands at midpoint | PASS |
+| Half-left sits between left and centre | PASS |
+| Accel 0/0.25/0.5/0.75/1.0 → Y axis proportional and strictly increasing | PASS |
+| Brake 0/0.33/0.66/1.0 → Z axis proportional | PASS |
+| Accel and brake independent; buttons 1 and 2 stay idle | PASS |
+| Old boolean pedals still parse (`float(True) == 1.0`), so a stale client keeps working | PASS |
+| Failsafe recentres axis and releases buttons | PASS |
+| vJoy busy → clear error, print-only, no crash | PASS |
+
+Axis mapping unit-checked at 8 points including out-of-range clamping.
+
+**`fake_sender.py`**, run against a live receiver while sampling the stick at
+50Hz through `joyGetPosEx` (1499 samples over the full sequence):
+
+| Check | Result |
+|---|---|
+| Discovery found the receiver over Bonjour, no hardcoded address | PASS |
+| Stage 1 reached full left (X=0) and full right (X=65535), crossed centre | PASS |
+| Stage 1 rose then fell as a clean triangle, buttons dark throughout | PASS |
+| Stages 2/3/4 produced button states 1, 2, and 3 respectively | PASS |
+| Pedal stages held the axis at centre | PASS |
+| Stage 5 held full-right with both buttons before going silent | PASS |
+| Failsafe recentred axis and released buttons, then recovered on resume | PASS |
+| Measured failsafe delay: 0.531s and 0.532s (design: 0.5s + 0.1s poll tick) | PASS |
+
+**Android client**, verified as far as is possible without the device:
+
+| Check | Result |
+|---|---|
+| `normalize()` matches the Swift `MotionManager` at all 7 cases, wrap included | PASS |
+| Exact packet bytes the Kotlin builder emits are accepted by the live receiver | PASS |
+| Those packets drive X axis and buttons 1/2 correctly end to end | PASS |
+| All project XML well-formed | PASS |
+
+**Packaged tray build**, tested by launching the real `WheelBridge.exe`:
+
+| Check | Result |
+|---|---|
+| Console output identical pre/post observer refactor, across every event path | PASS |
+| exe starts with no console and writes its log | PASS |
+| Advertises over Bonjour and is discoverable | PASS |
+| Acquires vJoy; full left → X=0, full right + pedals → X=65535, buttons 1+2 | PASS |
+| 0.5s failsafe still recentres inside the packaged build | PASS |
+| Startup logs a line *before* imports; a poisoned import is captured with a full traceback | PASS |
+| Port occupied at startup → retries with the cause logged, does not exit | PASS |
+| Frees the port → binds and reaches the vJoy line unattended | PASS |
+| Receive-loop console output unchanged vs. before the retry work (one new startup line) | PASS |
+
+**Installer script**, checked statically (Inno Setup isn't installed here, so it
+has not been compiled):
+
+| Check | Result |
+|---|---|
+| Both bundled payloads exist at the paths the script references | PASS |
+| `[Code]` begin/end and comment braces balanced | PASS |
+| No implicit string concatenation (a Pascal Script compile error) | PASS |
+| Every `Check:` function referenced is defined | PASS |
+| vJoy predicate correctly reports INSTALLED on this machine, so a run here would skip the driver step | PASS |
+
+**Not verified:** `VRSteer-Setup.exe` has never been compiled or run — Inno
+Setup isn't installed on this machine, so the `.iss` has had static review but
+no compiler pass. Neither phone client has ever been compiled — no Mac for the
+Swift, and the Kotlin was written but not built here (Android Studio does that
+on your machine). Nothing has been driven by an actual phone; the PC half was
+exercised with synthetic UDP senders. The auto-start shortcut was not installed
+on this machine — that's yours to run and reboot-test.
+
+**Testing gotcha for future harnesses:** `winmm.joyGetPosEx` returns default
+values (centre, no buttons) until the device latches on first access, so the
+first read in a fresh process is stale. Discard one read before asserting —
+`fake_sender`-style continuous sampling is unaffected.

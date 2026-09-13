@@ -1,0 +1,6 @@
+zeroconf>=0.131
+pyvjoy>=1.0.1
+pystray>=0.19
+pillow>=10.0
+pyinstaller>=6.0
+pywin32>=306

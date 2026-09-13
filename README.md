@@ -1,1 +1,231 @@
 # VR-Steer
+
+**Turn your phone into a wireless steering wheel, pedals and paddle shifters for PC racing games.**
+
+Tilt the phone to steer, slide your thumbs on two analog bars for throttle and brake, tap the
+paddles to shift. Windows sees an ordinary game controller, so any game that supports a wheel or
+gamepad works — Assetto Corsa, ACC, Dirt Rally, anything.
+
+```
+   📱 Phone                          💻 PC
+┌─────────────┐                 ┌──────────────────┐
+│  tilt       │   JSON / UDP    │  WheelBridge     │    vJoy      ┌──────────┐
+│  pedals     │ ──────────────► │  (tray app)      │ ──────────►  │   Game   │
+│  shifters   │   over WiFi     │                  │   virtual    └──────────┘
+└─────────────┘                 └──────────────────┘   controller
+       └────── finds the PC by itself (Bonjour/mDNS) ──────┘
+```
+
+No cables. No manual IP addresses. The phone finds your PC on its own.
+
+---
+
+## Quick start
+
+You need **two pieces**: the receiver on your PC, and the app on your phone.
+
+### 1. PC — install the receiver
+
+Download **`VRSteer-Setup.exe`** from the
+[latest release](https://github.com/WIN-K-Bug/VR-Steer/releases/latest) and run it.
+
+That one file does everything:
+
+- installs the WheelBridge receiver
+- installs the **vJoy** virtual-controller driver, but only if you don't already have it
+- starts it automatically every time you log in
+
+When it's running you'll see a tray icon. That's it — no terminal, no configuration.
+
+> **Then open vJoyConf** (installed alongside vJoy) and make sure **Device 1** has the
+> **X, Y and Z axes** enabled and at least **2 buttons**. This is the one manual step, and only
+> needed once.
+
+### 2. Phone — install the app
+
+**Android 7.0+** — download **`VR-Steer.apk`** from the
+[latest release](https://github.com/WIN-K-Bug/VR-Steer/releases/latest) and install it.
+You'll need to allow "install from unknown sources" the first time.
+
+*(iOS: source is included but needs a Mac and Xcode to build — see [below](#ios).)*
+
+### 3. Drive
+
+1. Put the **phone and PC on the same WiFi network**.
+2. Open the app. It finds your PC automatically — the status pill turns green and says
+   *Connected to YOUR-PC*.
+3. Hold the phone like a wheel and tap **Center Steering** to set your neutral position.
+4. In your game's controller settings, map the axes and buttons (see the table below).
+
+---
+
+## Controls
+
+| On the phone | vJoy output | Map it in-game to |
+|---|---|---|
+| **Tilt** left / right | X axis | Steering |
+| **ACCEL** bar (right side) | Y axis | Throttle |
+| **BRAKE** bar (left side) | Z axis | Brake |
+| **GEAR UP** paddle (top right) | Button 1 | Shift up |
+| **GEAR DN** paddle (top left) | Button 2 | Shift down |
+
+Both pedal bars are **analog** — the top of the bar is 100%, the bottom is 0%. Touch anywhere to
+set the value, slide up and down to modulate without lifting off, release to snap back to zero
+like a real pedal. That's what gives you partial throttle and trail braking, rather than
+on/off.
+
+The paddles are momentary: **one press is one gear change**, no matter how long you hold.
+
+**Tap *Center Steering* whenever you pick the phone back up.** It captures whatever angle you're
+holding as the new straight-ahead, so you never have to hold the phone flat.
+
+---
+
+## Checking it works
+
+`Win+R` → `joy.cpl` → select **vJoy Device** → **Properties**. Tilt the phone and slide the bars;
+the X / Y / Z axes should move smoothly and buttons 1 and 2 should blink when you tap the paddles.
+If that panel responds, your game will too.
+
+---
+
+## Troubleshooting
+
+**The app says "Searching…" and never connects**
+
+1. **Phone and PC must be on the same network.** Guest networks and "AP isolation" block the
+   discovery the app relies on — use your normal WiFi.
+2. **Windows Firewall.** Allow WheelBridge on **Private** networks. The giveaway for this one is
+   the phone showing *Connected* while nothing moves in-game.
+3. **A VPN or Private DNS on the phone** can block local discovery. Turn them off to test.
+
+**It connects but nothing moves in-game**
+
+Open `joy.cpl` (above). If the axes move there, the problem is your game's control bindings, not
+VR-Steer. If they don't move, check vJoyConf has Device 1 configured with X/Y/Z axes.
+
+**It drops out for a few seconds now and then**
+
+Almost always the network. Prefer **5 GHz WiFi** over 2.4 GHz, and avoid running this over a
+phone hotspot — a hotspot's power-saving is aggressive and it's not built for steady traffic.
+Also set the app to **Unrestricted** battery usage (Settings → Apps → VR-Steer → Battery) so
+Android doesn't throttle it.
+
+**Where are the logs?**
+
+`%LOCALAPPDATA%\VR-Steer\wheelbridge.log` — or right-click the tray icon → *Open log file*. It
+records what the receiver is doing and is the fastest way to see what went wrong.
+
+---
+
+## Building from source
+
+Only needed if you want to change something — the release downloads above are already built.
+
+### PC receiver
+
+```powershell
+pip install -r pc\requirements.txt
+python pc\build_exe.py          # produces pc\dist\WheelBridge.exe
+```
+
+To rebuild the one-click installer you also need
+[Inno Setup 6](https://jrsoftware.org/isdl.php) and `vJoySetup.exe` in the repo root
+([get it from the vJoy project](https://sourceforge.net/projects/vjoystick/)):
+
+```powershell
+winget install JRSoftware.InnoSetup
+python installer\build_installer.py    # produces installer\VRSteer-Setup.exe
+```
+
+You can also just run the receiver directly, no build step, which prints everything live —
+handy while developing:
+
+```powershell
+python pc\receiver.py
+```
+
+### Android app
+
+Open the **`android/`** folder in [Android Studio](https://developer.android.com/studio), let
+Gradle sync, plug in your phone with USB debugging on, and press **Run**. Or from a terminal:
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+# APK appears at android\app\build\outputs\apk\debug\app-debug.apk
+```
+
+Requires Android 7.0 (API 24) or newer. The app is locked to landscape.
+
+<a name="ios"></a>
+### iOS app
+
+Swift sources are in `ios/VRSteer/`, but this client has **never been compiled or tested** — it
+was written without a Mac available. Treat it as a starting point rather than a working app.
+`ios/INFO-PLIST-ADDITIONS.md` lists the Info.plist keys you must add, and the two steering
+constants you'll likely need to adjust on a real device.
+
+### Testing without a phone
+
+`pc/fake_sender.py` pretends to be the phone — it discovers the receiver the same way and runs a
+scripted sequence so you can watch the axes move:
+
+```powershell
+# terminal 1
+python pc\receiver.py
+# terminal 2, once terminal 1 says "waiting for the phone..."
+python pc\fake_sender.py
+```
+
+---
+
+## How it works
+
+The phone reads its orientation sensor at 100 Hz, converts the tilt to a steering value between
+−1.0 and +1.0, and streams small JSON packets over UDP:
+
+```json
+{"steering": -0.42, "accel": 0.73, "brake": 0.0, "gear_up": false, "gear_down": false}
+```
+
+The PC advertises itself over Bonjour/mDNS as `_wheelbridge._udp`, which is how the phone finds
+it without you typing an IP. The receiver feeds each packet into **vJoy**, a virtual joystick
+driver, and games read that like any other controller.
+
+A few things it does to stay out of your way: it recovers on its own if vJoy is taken by another
+program, keeps retrying at login until the network is ready, recenters everything if the phone
+goes quiet mid-corner, and refuses to run twice at once.
+
+The details, and why each of those exists, are in
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+
+---
+
+## Project layout
+
+| Path | What's in it |
+|---|---|
+| `pc/` | The receiver — Bonjour advertising, UDP listener, vJoy feed, tray app |
+| `android/` | Android client (Kotlin + Jetpack Compose) |
+| `ios/` | iOS client (SwiftUI, unbuilt) |
+| `installer/` | Inno Setup script for the one-click installer |
+| `design/` | UI design canvas source |
+| `docs/` | Architecture notes and the original build briefs |
+
+---
+
+## Requirements
+
+- **Windows** PC (the receiver and vJoy are Windows-only)
+- **vJoy** driver — bundled with the installer, or
+  [download separately](https://sourceforge.net/projects/vjoystick/)
+- **Android 7.0+** phone with a gyroscope, on the same WiFi as the PC
+- Python 3.10+ and Android Studio, *only* if building from source
+
+---
+
+## Credits
+
+Built on [vJoy](https://sourceforge.net/projects/vjoystick/) by Shaul Eizikovich, which does the
+actual virtual-controller work on Windows.

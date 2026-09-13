@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------- binaries --
+# Built artifacts belong on the Releases page, not in git history.
+*.exe
+*.apk
+*.zip
+!android/gradle/wrapper/gradle-wrapper.jar
+
+# ------------------------------------------------------------------- PC --
+pc/build/
+pc/dist/
+__pycache__/
+*.pyc
+*.spec
+
+# -------------------------------------------------------------- Android --
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+.cxx/
+*.iml
+
+# --------------------------------------------------------------- design --
+# Regenerated from the .dc.html working files by the seeding step.
+design/vr-steer-controller-ui.html
+
+# ----------------------------------------------------------------- misc --
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

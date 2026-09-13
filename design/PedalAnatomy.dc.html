@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    body { margin: 0; }
+    a { color: #22D3EE; } a:hover { color: #67E8F9; }
+  </style>
+</helmet>
+
+<div style="width: 820px; height: 560px; box-sizing: border-box; padding: 28px 32px; background: #0A0E13; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;">
+
+  <div style="color: #E6EEF5; font-size: 17px; font-weight: 700;">Pedal bar and shifter anatomy</div>
+  <div style="color: rgba(255,255,255,0.42); font-size: 12px; margin-top: 5px; max-width: 660px; line-height: 1.5;">
+    Both pedals read the same way: the top of the bar is 1.0, the bottom is 0.0, and the fill rises from the bottom so its bright edge sits under your fingertip. The shifter sits <em style="font-style: normal; color: #B6C6D4;">above</em> the bar rather than on it, so reaching for maximum at the top of the bar can never catch it.
+  </div>
+
+  <div style="display: flex; gap: 28px; margin-top: 24px; align-items: flex-start;">
+
+    <div style="display: flex; gap: 16px;">
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 9px;">
+        <div style="width: 100px; height: 48px; border-radius: 16px; background: #161D26; border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#93A6B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          <div style="color: #B6C6D4; font-size: 9px; font-weight: 800; letter-spacing: 0.12em;">GEAR DN</div>
+        </div>
+        <div style="position: relative; width: 100px; height: 300px; border-radius: 24px; background: #0D1218; border: 1px solid rgba(255,255,255,0.06); overflow: hidden;">
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: linear-gradient(0deg, rgba(239,68,68,0.42), rgba(239,68,68,0.92));"></div>
+          <div style="position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,0.14);"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 13px; text-align: center; color: #F8FAFC; font-size: 13px; font-weight: 800; letter-spacing: 0.08em;">BRAKE</div>
+        </div>
+        <div style="color: rgba(255,255,255,0.45); font-size: 11px; font-weight: 600;">0.00 &middot; at rest</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 9px;">
+        <div style="width: 100px; height: 48px; border-radius: 16px; background: #161D26; border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#93A6B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          <div style="color: #B6C6D4; font-size: 9px; font-weight: 800; letter-spacing: 0.12em;">GEAR DN</div>
+        </div>
+        <div style="position: relative; width: 100px; height: 300px; border-radius: 24px; background: #0D1218; border: 1px solid rgba(255,255,255,0.06); overflow: hidden;">
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 45%; background: linear-gradient(0deg, rgba(239,68,68,0.42), rgba(239,68,68,0.92));"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 45%; height: 2px; background: #FCA5A5; box-shadow: 0 0 12px rgba(252,165,165,0.8);"></div>
+          <div style="position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,0.14);"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 13px; text-align: center; color: #FFFFFF; font-size: 13px; font-weight: 800; letter-spacing: 0.08em;">BRAKE</div>
+          <div style="position: absolute; right: -7px; bottom: calc(45% - 7px); width: 14px; height: 14px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 0 0 4px rgba(255,255,255,0.14);"></div>
+        </div>
+        <div style="color: #FCA5A5; font-size: 11px; font-weight: 600;">0.45 &middot; finger here</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 9px;">
+        <div style="width: 100px; height: 48px; border-radius: 16px; background: #161D26; border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#93A6B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+          <div style="color: #B6C6D4; font-size: 9px; font-weight: 800; letter-spacing: 0.12em;">GEAR UP</div>
+        </div>
+        <div style="position: relative; width: 100px; height: 300px; border-radius: 24px; background: #0D1218; border: 1px solid rgba(255,255,255,0.06); overflow: hidden;">
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: linear-gradient(0deg, rgba(34,197,94,0.42), rgba(34,197,94,0.92));"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 13px; text-align: center; color: #FFFFFF; font-size: 13px; font-weight: 800; letter-spacing: 0.08em;">ACCEL</div>
+        </div>
+        <div style="color: rgba(255,255,255,0.45); font-size: 11px; font-weight: 600;">1.00 &middot; floored</div>
+      </div>
+
+    </div>
+
+    <div style="width: 1px; align-self: stretch; background: rgba(255,255,255,0.07);"></div>
+
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 16px; padding-top: 4px;">
+      <div style="display: flex; gap: 10px; align-items: flex-start;">
+        <span style="display: block; width: 18px; height: 2px; background: #FCA5A5; margin-top: 7px; flex-shrink: 0;"></span>
+        <div style="color: rgba(255,255,255,0.55); font-size: 11.5px; line-height: 1.5;">
+          <strong style="color: #E6EEF5; font-weight: 700;">Fill edge</strong><br>
+          Marks the current value and tracks the fingertip exactly.
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: flex-start;">
+        <span style="display: block; width: 18px; height: 1px; background: rgba(255,255,255,0.30); margin-top: 8px; flex-shrink: 0;"></span>
+        <div style="color: rgba(255,255,255,0.55); font-size: 11.5px; line-height: 1.5;">
+          <strong style="color: #E6EEF5; font-weight: 700;">Ticks at 25 / 50 / 75%</strong><br>
+          Something to aim for mid-travel.
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: flex-start;">
+        <span style="display: block; width: 18px; height: 12px; border-radius: 4px; background: #161D26; border: 1px solid rgba(255,255,255,0.14); margin-top: 3px; flex-shrink: 0;"></span>
+        <div style="color: rgba(255,255,255,0.55); font-size: 11.5px; line-height: 1.5;">
+          <strong style="color: #E6EEF5; font-weight: 700;">Shifter, outside the bar</strong><br>
+          Left is down, right is up, matching a real paddle layout. A momentary press, not a held value.
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: flex-start;">
+        <span style="display: block; width: 18px; height: 14px; border-radius: 3px; background: rgba(255,255,255,0.07); margin-top: 2px; flex-shrink: 0;"></span>
+        <div style="color: rgba(255,255,255,0.55); font-size: 11.5px; line-height: 1.5;">
+          <strong style="color: #E6EEF5; font-weight: 700;">Release</strong><br>
+          Lifting off drops the pedal straight back to 0.00.
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

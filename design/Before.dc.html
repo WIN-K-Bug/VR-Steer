@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    body { margin: 0; }
+    a { color: #22D3EE; } a:hover { color: #67E8F9; }
+  </style>
+</helmet>
+
+<!-- Faithful recreation of the shipping MainActivity.kt: pure black background,
+     120x230dp bars pinned bottom-left / bottom-right, 52sp cyan mono readout,
+     26dp track, solid cyan Center Steering pill. Values lifted from source. -->
+<div style="position: relative; width: 880px; height: 400px; box-sizing: border-box; background: #000000; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden;">
+
+  <!-- top column: pill / readout / center button, 28dp gaps, 24dp from the top -->
+  <div style="position: absolute; left: 0; right: 0; top: 24px; display: flex; flex-direction: column; align-items: center; gap: 28px;">
+
+    <div style="display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 999px; background: rgba(255,255,255,0.10);">
+      <span style="display: block; width: 10px; height: 10px; border-radius: 999px; background: #22C55E;"></span>
+      <span style="color: #FFFFFF; font-size: 15px; font-weight: 500;">Connected to GAMING-PC</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%;">
+      <div style="color: #22D3EE; font-size: 52px; font-weight: 700; font-family: ui-monospace, 'SF Mono', Consolas, monospace; line-height: 1;">-0.42</div>
+      <div style="position: relative; width: 100%; box-sizing: border-box; padding: 0 32px; height: 26px;">
+        <div style="position: relative; width: 100%; height: 26px; border-radius: 999px; background: rgba(255,255,255,0.12);">
+          <div style="position: absolute; left: 50%; top: 0; width: 2px; height: 26px; background: rgba(255,255,255,0.30);"></div>
+          <div style="position: absolute; top: 0; left: 29%; width: 26px; height: 26px; border-radius: 999px; background: #22D3EE;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="padding: 12px 26px; border-radius: 999px; background: #22D3EE; color: #000000; font-size: 17px; font-weight: 600;">Center Steering</div>
+  </div>
+
+  <!-- pedals: 120x230 pinned to the bottom corners, 24dp margins -->
+  <div style="position: absolute; left: 24px; bottom: 24px; width: 120px; height: 230px; border-radius: 26px; background: rgba(239,68,68,0.32); display: flex; align-items: center; justify-content: center;">
+    <span style="color: #FFFFFF; font-size: 24px; font-weight: 800;">BRAKE</span>
+  </div>
+  <div style="position: absolute; right: 24px; bottom: 24px; width: 120px; height: 230px; border-radius: 26px; background: rgba(34,197,94,0.32); display: flex; align-items: center; justify-content: center;">
+    <span style="color: #FFFFFF; font-size: 24px; font-weight: 800;">ACCEL</span>
+  </div>
+
+  <!-- the collision this layout has in landscape -->
+  <div style="position: absolute; left: 168px; right: 168px; top: 170px; height: 88px; border: 1px dashed rgba(234,179,8,0.75); border-radius: 8px;"></div>
+  <div style="position: absolute; left: 168px; top: 262px; display: flex; align-items: center; gap: 7px; color: #EAB308; font-size: 11px; font-weight: 600;">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#EAB308" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+    Centre column and the 230dp bars both claim this band in landscape
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

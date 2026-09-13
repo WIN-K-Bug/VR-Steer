@@ -1,0 +1,13 @@
+{
+  "artboards": [
+    { "file": "Before.dc.html", "x": 0, "y": 0, "w": 880, "h": 400, "title": "Original layout (pre-redesign)" },
+    { "file": "Main.dc.html", "x": 1000, "y": 0, "w": 880, "h": 400, "title": "Main screen" },
+    { "file": "PedalAnatomy.dc.html", "x": 0, "y": 560, "w": 820, "h": 560, "title": "Pedal + shifter anatomy" },
+    { "file": "States.dc.html", "x": 1000, "y": 560, "w": 820, "h": 340, "title": "Connection states" }
+  ],
+  "annotations": [
+    { "id": "pedal-direction", "x": 1000, "y": -150, "w": 300, "text": "Both pedals now read the same way: top of the bar is 1.0, bottom is 0.0. The earlier inverted brake is gone." },
+    { "id": "shifter-placement", "x": 1360, "y": -150, "w": 320, "text": "Gear buttons sit above the bars, not on them. Putting a shifter at the top of a bar whose top is now maximum would mean catching it every time you reach for full brake or full throttle." }
+  ],
+  "launch": { "view": "canvas" }
+}

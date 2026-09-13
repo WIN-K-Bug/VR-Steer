@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Plain platform theme: the whole UI is drawn by Compose, so there is no
+         need to pull in AppCompat or the Material XML component library. -->
+    <style name="Theme.VRSteer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

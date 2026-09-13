@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    body { margin: 0; }
+    a { color: #22D3EE; } a:hover { color: #67E8F9; }
+  </style>
+</helmet>
+
+<div style="width: 880px; height: 400px; box-sizing: border-box; padding: 16px; background: radial-gradient(130% 100% at 50% -10%, #121A23 0%, #0A0E13 52%, #05070A 100%); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; gap: 16px; align-items: stretch;">
+
+  <!-- ============ LEFT: gear down + brake ============ -->
+  <div style="width: 160px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px;">
+
+    <!-- Sits ABOVE the bar, outside its touch area, so reaching for full brake
+         at the top of the bar can never catch the shifter. -->
+    <div style="height: 54px; flex-shrink: 0; border-radius: 18px; background: #161D26; border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#93A6B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      <div style="color: #B6C6D4; font-size: 10px; font-weight: 800; letter-spacing: 0.12em;">GEAR DN</div>
+    </div>
+
+    <div style="position: relative; flex: 1; border-radius: 28px; background: #0D1218; border: 1px solid rgba(255,255,255,0.06); overflow: hidden;">
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 62%; background: linear-gradient(0deg, rgba(239,68,68,0.42) 0%, rgba(239,68,68,0.92) 100%);"></div>
+      <div style="position: absolute; left: 0; right: 0; bottom: 62%; height: 2px; background: #FCA5A5; box-shadow: 0 0 12px rgba(252,165,165,0.8);"></div>
+
+      <div style="position: absolute; left: 0; right: 0; top: 25%; height: 1px; background: rgba(255,255,255,0.09);"></div>
+      <div style="position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,0.14);"></div>
+      <div style="position: absolute; left: 0; right: 0; top: 75%; height: 1px; background: rgba(255,255,255,0.09);"></div>
+
+      <div style="position: relative; height: 100%; box-sizing: border-box; padding: 14px 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between;">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+          <div style="color: rgba(255,255,255,0.55); font-size: 27px; font-weight: 700; font-family: ui-monospace, 'SF Mono', Consolas, monospace; line-height: 1;">62</div>
+          <div style="color: rgba(255,255,255,0.32); font-size: 10px; font-weight: 700; letter-spacing: 0.14em;">PERCENT</div>
+        </div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
+          <div style="color: #FFFFFF; font-size: 17px; font-weight: 800; letter-spacing: 0.10em;">BRAKE</div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CENTRE ============ -->
+  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;">
+
+    <div style="display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 13px; border-radius: 999px; background: rgba(34,197,94,0.09); border: 1px solid rgba(34,197,94,0.26);">
+      <span style="display: block; width: 9px; height: 9px; border-radius: 999px; background: #22C55E; box-shadow: 0 0 0 4px rgba(34,197,94,0.14), 0 0 12px rgba(34,197,94,0.85);"></span>
+      <span style="color: #DCEAF2; font-size: 13px; font-weight: 600; letter-spacing: 0.01em;">Connected to GAMING-PC</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 11px; width: 100%;">
+      <div style="color: rgba(255,255,255,0.32); font-size: 10px; font-weight: 700; letter-spacing: 0.24em;">STEERING</div>
+      <div style="color: #22D3EE; font-size: 56px; font-weight: 700; font-family: ui-monospace, 'SF Mono', Consolas, monospace; line-height: 0.92; text-shadow: 0 0 30px rgba(34,211,238,0.32);">-0.42</div>
+
+      <div style="position: relative; width: 320px; height: 14px; border-radius: 999px; background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.05); margin-top: 2px;">
+        <div style="position: absolute; top: 0; bottom: 0; left: 29%; right: 50%; background: linear-gradient(90deg, rgba(34,211,238,0.50), rgba(34,211,238,0.16)); border-radius: 999px;"></div>
+        <div style="position: absolute; left: 50%; top: -5px; width: 1px; height: 24px; background: rgba(255,255,255,0.20);"></div>
+        <div style="position: absolute; top: 50%; left: 29%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 999px; background: #22D3EE; box-shadow: 0 0 16px rgba(34,211,238,0.8);"></div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; width: 320px; color: rgba(255,255,255,0.22); font-size: 9px; font-weight: 700; letter-spacing: 0.16em;">
+        <span>LEFT</span>
+        <span>RIGHT</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 999px; background: rgba(34,211,238,0.09); border: 1px solid rgba(34,211,238,0.32); color: #67E8F9; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#67E8F9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/></svg>
+      Center Steering
+    </div>
+  </div>
+
+  <!-- ============ RIGHT: gear up + accel ============ -->
+  <div style="width: 160px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px;">
+
+    <div style="height: 54px; flex-shrink: 0; border-radius: 18px; background: #161D26; border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#93A6B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+      <div style="color: #B6C6D4; font-size: 10px; font-weight: 800; letter-spacing: 0.12em;">GEAR UP</div>
+    </div>
+
+    <div style="position: relative; flex: 1; border-radius: 28px; background: #0D1218; border: 1px solid rgba(255,255,255,0.06); overflow: hidden;">
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: linear-gradient(0deg, rgba(34,197,94,0.42) 0%, rgba(34,197,94,0.92) 100%);"></div>
+
+      <div style="position: absolute; left: 0; right: 0; top: 25%; height: 1px; background: rgba(255,255,255,0.09);"></div>
+      <div style="position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,0.14);"></div>
+      <div style="position: absolute; left: 0; right: 0; top: 75%; height: 1px; background: rgba(255,255,255,0.09);"></div>
+
+      <div style="position: relative; height: 100%; box-sizing: border-box; padding: 14px 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between;">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+          <div style="color: rgba(255,255,255,0.45); font-size: 27px; font-weight: 700; font-family: ui-monospace, 'SF Mono', Consolas, monospace; line-height: 1;">0</div>
+          <div style="color: rgba(255,255,255,0.28); font-size: 10px; font-weight: 700; letter-spacing: 0.14em;">PERCENT</div>
+        </div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
+          <div style="color: #F8FAFC; font-size: 17px; font-weight: 800; letter-spacing: 0.10em;">ACCEL</div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>
