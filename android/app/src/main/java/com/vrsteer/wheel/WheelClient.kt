@@ -19,17 +19,31 @@ import java.util.Locale
 
 /**
  * Finds the PC receiver over mDNS and streams control packets to it by UDP.
- * Mirrors WheelClient.swift on the iOS client; speaks the identical protocol
- * to pc/receiver.py, so no PC-side change is needed.
+ * Mirrors WheelClient.swift on the iOS client and speaks the protocol
+ * pc/receiver.py expects.
+ *
+ * Packet, one per tick at [SEND_HZ]:
+ *
+ *   {"steering":-0.420,"accel":0.000,"brake":1.000,
+ *    "gear_up":false,"gear_down":false,"seq":1234,"buttons":5}
+ *
+ * "seq" climbs by one per packet so the receiver can throw away anything that
+ * arrives late or out of order -- UDP over WiFi reorders more often than
+ * people expect, and a stale steering sample applied after a fresh one is a
+ * visible twitch. "buttons" is a bit mask of the six extra held buttons,
+ * bit 0 = vJoy button 3 through bit 5 = vJoy button 8.
  */
 class WheelClient(private val nsdManager: NsdManager) {
 
     companion object {
         const val SERVICE_TYPE = "_wheelbridge._udp"
         // 100Hz rather than 60: the send timer quantises input, so this is
-        // ~10ms of worst-case delay instead of ~17ms. At ~60 bytes a packet
-        // that is still only about 6 KB/s.
+        // ~10ms of worst-case delay instead of ~17ms. At ~90 bytes a packet
+        // that is still only about 9 KB/s.
         const val SEND_HZ = 100L
+        /** Number of extra held buttons carried in the mask. */
+        const val EXTRA_BUTTON_COUNT = 6
+        private const val EXTRA_MASK = (1 shl EXTRA_BUTTON_COUNT) - 1
         private const val TAG = "WheelClient"
     }
 
@@ -54,6 +68,7 @@ class WheelClient(private val nsdManager: NsdManager) {
     @Volatile private var brake: Double = 0.0
     @Volatile private var gearUp: Boolean = false
     @Volatile private var gearDown: Boolean = false
+    @Volatile private var extraButtons: Int = 0
 
     @Volatile private var host: InetAddress? = null
     @Volatile private var port: Int = 0
@@ -178,23 +193,30 @@ class WheelClient(private val nsdManager: NsdManager) {
 
     // MARK: - Sending
 
-    /** Called from the UI whenever tilt or a pedal changes. Cheap on purpose:
-     *  the send loop below runs at its own fixed rate regardless.
-     *  accel and brake are 0.0 (released) .. 1.0 (floored); the gear flags
-     *  are true while the paddle is held. The receiver shifts on the press
-     *  edge, so holding one does not repeat. */
+    /**
+     * Called from the UI whenever tilt, a pedal or a button changes. Cheap on
+     * purpose: the send loop below runs at its own fixed rate regardless.
+     *
+     * accel and brake are 0.0 (released) .. 1.0 (floored). The gear flags are
+     * true while the paddle is held; the receiver shifts on the press edge, so
+     * holding one does not repeat. [extraButtons] is a mask of the six extra
+     * buttons (bit 0 = vJoy 3 ... bit 5 = vJoy 8) and those ARE held: a
+     * handbrake stays on for as long as your thumb is on it.
+     */
     fun setControls(
         steering: Double,
         accel: Double,
         brake: Double,
         gearUp: Boolean,
         gearDown: Boolean,
+        extraButtons: Int = 0,
     ) {
         this.steering = steering
         this.accel = accel
         this.brake = brake
         this.gearUp = gearUp
         this.gearDown = gearDown
+        this.extraButtons = extraButtons and EXTRA_MASK
     }
 
     private fun startSending(scope: CoroutineScope) {
@@ -209,12 +231,18 @@ class WheelClient(private val nsdManager: NsdManager) {
 
             var socket = DatagramSocket()
             var consecutiveFailures = 0
+            // Only the send loop touches this, so no atomics needed. Starts
+            // at 1 so the receiver's "nothing seen yet" state (0) is distinct.
+            var seq = 0L
 
             try {
                 while (isActive) {
                     val target = host
                     if (target != null) {
-                        val payload = packet(steering, accel, brake, gearUp, gearDown)
+                        seq++
+                        val payload = packet(
+                            steering, accel, brake, gearUp, gearDown, extraButtons, seq,
+                        )
                         val bytes = payload.toByteArray(Charsets.UTF_8)
                         val result = runCatching {
                             socket.send(DatagramPacket(bytes, bytes.size, target, port))
@@ -234,7 +262,7 @@ class WheelClient(private val nsdManager: NsdManager) {
                             // recovered, on some Android network stacks.
                             // Recreating it forces a fresh route lookup
                             // instead of reusing whatever the OS cached, so a
-                            // transient drop can't turn into a session that
+                            // transient drop cannot turn into a session that
                             // silently never resumes.
                             if (consecutiveFailures >= failureThreshold) {
                                 Log.w(TAG, "recreating UDP socket after " +
@@ -266,10 +294,12 @@ class WheelClient(private val nsdManager: NsdManager) {
         brake: Double,
         gearUp: Boolean,
         gearDown: Boolean,
+        buttons: Int,
+        seq: Long,
     ): String {
-        val s = String.format(Locale.US, "%.3f", steering)
+        val s = String.format(Locale.US, "%.3f", steering.coerceIn(-1.0, 1.0))
         val a = String.format(Locale.US, "%.3f", accel.coerceIn(0.0, 1.0))
         val b = String.format(Locale.US, "%.3f", brake.coerceIn(0.0, 1.0))
-        return """{"steering":$s,"accel":$a,"brake":$b,"gear_up":$gearUp,"gear_down":$gearDown}"""
+        return """{"steering":$s,"accel":$a,"brake":$b,"gear_up":$gearUp,"gear_down":$gearDown,"seq":$seq,"buttons":$buttons}"""
     }
 }

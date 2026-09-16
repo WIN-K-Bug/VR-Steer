@@ -36,11 +36,29 @@ BUTTON_GEAR_DOWN = 2
 # pulsed on the press edge and released again, so holding cannot repeat-shift
 # and a game that shifts on the rising edge sees exactly one.
 GEAR_PULSE_SECONDS = 0.12
+# Buttons 3-8 are free for the driver to assign in the game (handbrake, pit
+# limiter, DRS...). The phone sends them as a bit mask -- bit 0 is button 3 --
+# and, unlike the paddles, they are HELD for as long as the finger is down.
+EXTRA_BUTTON_FIRST = 3
+EXTRA_BUTTON_COUNT = 6
+EXTRA_BUTTON_MASK = (1 << EXTRA_BUTTON_COUNT) - 1
 
-# If no packet arrives for this long, recentre the axis and release the
-# buttons -- otherwise a WiFi drop mid-corner leaves the wheel stuck at full
-# lock with the throttle pinned.
+# If no packet arrives for this long, release the buttons and bring the axes
+# back to neutral -- otherwise a WiFi drop mid-corner leaves the wheel stuck
+# at full lock with the throttle pinned.
 SIGNAL_TIMEOUT = 0.5
+# ...and rather than snapping there, ease over this long. A snap from full
+# lock to centre on a half-second WiFi blip is exactly the kind of jolt that
+# puts a car in the wall; a ramp this short still lands at neutral well
+# before a real disconnect could do any harm.
+FAILSAFE_RAMP_SECONDS = 0.3
+# While a ramp is running the receive loop wakes this often instead of
+# RECV_TIMEOUT, so the ramp is ~15 small steps rather than 3 big ones.
+RAMP_TICK = 0.02
+# Packets carry a sequence number. Anything at or below the last one seen is
+# late or reordered and is dropped -- unless it is this far back, which means
+# the phone restarted its counter rather than the network reordering.
+SEQ_RESET_GAP = 1000
 RECV_TIMEOUT = 0.1                    # how often the loop wakes to check that
 
 # Startup timing. At Windows login the network adapters, the mDNS stack and the
@@ -80,6 +98,23 @@ def steering_to_axis(steering: float) -> int:
     return unit_to_axis((value + 1.0) / 2.0)
 
 
+def is_stale(seq: int, last_seq) -> bool:
+    """True if a packet numbered `seq` arrived after one numbered `last_seq`
+    and should be dropped: it is a duplicate or was overtaken on the way.
+    A jump backwards of SEQ_RESET_GAP or more is a restarted client, not a
+    reordering, and is accepted."""
+    if last_seq is None:
+        return False
+    return seq <= last_seq and last_seq - seq < SEQ_RESET_GAP
+
+
+def format_buttons(mask: int) -> str:
+    """'3,5' for a mask with bits 0 and 2 set; '--' for none."""
+    names = [str(EXTRA_BUTTON_FIRST + i)
+             for i in range(EXTRA_BUTTON_COUNT) if mask >> i & 1]
+    return ",".join(names) if names else "--"
+
+
 def pedal_to_axis(value: float) -> int:
     """Map a pedal 0.0 (released) .. 1.0 (floored) onto vJoy's 0..0x8000."""
     return unit_to_axis(value)
@@ -104,6 +139,14 @@ class VJoyFeed:
         # Shifter edge detection and the pulse currently in flight.
         self._gear_held = {"up": False, "down": False}
         self._pulse_until = {"up": 0.0, "down": 0.0}
+        # Extra buttons: which ones the device actually has, and which are
+        # currently down (so only changes are written).
+        self._extra_mask = 0
+        self._extra_down = 0
+        # Last axes written, and the failsafe ramp in progress, if any.
+        self._last_axes = (0.0, 0.0, 0.0)
+        self._ramp_from = None
+        self._ramp_start = 0.0
         self._open()
         if not self.active:
             # Came up without a device. That happens when the startup retry
@@ -132,26 +175,69 @@ class VJoyFeed:
             device.set_axis(pyvjoy.HID_USAGE_Z, AXIS_MIN)
             device.set_button(BUTTON_GEAR_UP, 0)
             device.set_button(BUTTON_GEAR_DOWN, 0)
+            # Only the extra buttons the device is configured with. A device
+            # set up with just the two paddle buttons must not turn every
+            # packet with a handbrake press into a "lost device" error.
+            extra_mask = self._probe_extra_buttons()
+            for i in range(EXTRA_BUTTON_COUNT):
+                if extra_mask >> i & 1:
+                    device.set_button(EXTRA_BUTTON_FIRST + i, 0)
         except Exception as exc:
             self._fail(str(exc) or exc.__class__.__name__)
             return
         self.device = device
         self.error = None
+        self._extra_mask = extra_mask
+        self._extra_down = 0
+        self._ramp_from = None
+
+    def _probe_extra_buttons(self) -> int:
+        """Bit mask of the extra buttons Device 1 actually has.
+
+        pyvjoy does not wrap GetVJDButtonNumber; it is reached through the
+        raw DLL handle the wrapper keeps as _sdk._vj. If neither is there,
+        assume the full set: pyvjoy's set_button returns False rather than
+        raising for a button the device lacks, so the worst case is a
+        describe() line that over-promises, not a broken session."""
+        sdk = pyvjoy._sdk
+        count = None
+        for owner in (sdk, getattr(sdk, "_vj", None)):
+            fn = getattr(owner, "GetVJDButtonNumber", None)
+            if fn is None:
+                continue
+            try:
+                count = int(fn(self.device_id))
+                break
+            except Exception:
+                continue
+        if count is None:
+            count = EXTRA_BUTTON_FIRST - 1 + EXTRA_BUTTON_COUNT
+        available = max(0, min(EXTRA_BUTTON_COUNT, count - (EXTRA_BUTTON_FIRST - 1)))
+        return (1 << available) - 1
 
     def _fail(self, reason: str) -> None:
         self.device = None
         self.error = reason
 
+    def _write_axes(self, steering: float, accel: float, brake: float) -> None:
+        """Raw axis write. Raises on a lost device; callers decide."""
+        self.device.set_axis(pyvjoy.HID_USAGE_X, steering_to_axis(steering))
+        self.device.set_axis(pyvjoy.HID_USAGE_Y, pedal_to_axis(accel))
+        self.device.set_axis(pyvjoy.HID_USAGE_Z, pedal_to_axis(brake))
+        self._last_axes = (steering, accel, brake)
+
     def update(self, steering: float, accel: float, brake: float,
-               gear_up: bool = False, gear_down: bool = False) -> None:
+               gear_up: bool = False, gear_down: bool = False,
+               extra: int = 0) -> None:
+        # A fresh packet supersedes any failsafe ramp in progress.
+        self._ramp_from = None
         if not self.active:
+            self._last_axes = (steering, accel, brake)
             return
         try:
-            self.device.set_axis(pyvjoy.HID_USAGE_X, steering_to_axis(steering))
-            self.device.set_axis(pyvjoy.HID_USAGE_Y, pedal_to_axis(accel))
-            self.device.set_axis(pyvjoy.HID_USAGE_Z, pedal_to_axis(brake))
+            self._write_axes(steering, accel, brake)
 
-            # Press edge only. Holding the button sends `true` at 60Hz, but
+            # Press edge only. Holding the button sends `true` at 100Hz, but
             # only the first one starts a pulse -- one press, one gear change.
             now = time.monotonic()
             for name, button, pressed in (
@@ -167,6 +253,16 @@ class VJoyFeed:
                     self.device.set_button(button, 1)
                     self._pulse_until[name] = now + GEAR_PULSE_SECONDS
                 self._gear_held[name] = pressed
+
+            # Extra buttons are held, so they mirror the mask directly. Only
+            # the bits that changed are written -- at 100Hz the driver call is
+            # the expensive part, not the arithmetic.
+            wanted = int(extra) & self._extra_mask
+            changed = wanted ^ self._extra_down
+            for i in range(EXTRA_BUTTON_COUNT):
+                if changed >> i & 1:
+                    self.device.set_button(EXTRA_BUTTON_FIRST + i, (wanted >> i) & 1)
+                    self._extra_down ^= 1 << i
         except Exception as exc:
             # Lost the device mid-session (vJoyConf reconfigured, driver
             # restarted, another program grabbed it). Keep receiving and
@@ -228,11 +324,68 @@ class VJoyFeed:
         interval = STARTUP_RETRY_INTERVAL if within_window else SLOW_RETRY_INTERVAL
         self.next_retry_at = time.monotonic() + interval
 
+    def _release_buttons(self) -> None:
+        """Every button up, right now, whatever state the pulses were in."""
+        self._pulse_until = {"up": 0.0, "down": 0.0}
+        self._gear_held = {"up": False, "down": False}
+        if not self.active:
+            self._extra_down = 0
+            return
+        buttons = [BUTTON_GEAR_UP, BUTTON_GEAR_DOWN] + [
+            EXTRA_BUTTON_FIRST + i
+            for i in range(EXTRA_BUTTON_COUNT) if self._extra_down >> i & 1
+        ]
+        self._extra_down = 0
+        for button in buttons:
+            try:
+                self.device.set_button(button, 0)
+            except Exception:
+                pass
+
+    def fade_to_neutral(self) -> None:
+        """Signal lost. Buttons come up immediately -- a stuck handbrake or a
+        phantom shift is never acceptable -- but the axes ease to neutral over
+        FAILSAFE_RAMP_SECONDS, driven by tick(). A packet arriving mid-ramp
+        cancels it and takes over from wherever the ramp had got to."""
+        self._release_buttons()
+        start = self._last_axes
+        self._last_axes = (0.0, 0.0, 0.0)
+        if not self.active or start == (0.0, 0.0, 0.0):
+            self._ramp_from = None
+            return
+        self._ramp_from = start
+        self._ramp_start = time.monotonic()
+
+    @property
+    def ramping(self) -> bool:
+        return self._ramp_from is not None
+
+    def _service_ramp(self) -> None:
+        if self._ramp_from is None:
+            return
+        if not self.active:
+            self._ramp_from = None
+            return
+        t = (time.monotonic() - self._ramp_start) / FAILSAFE_RAMP_SECONDS
+        if t >= 1.0:
+            t = 1.0
+        s0, a0, b0 = self._ramp_from
+        k = 1.0 - t
+        try:
+            self._write_axes(s0 * k, a0 * k, b0 * k)
+        except Exception as exc:
+            self._ramp_from = None
+            self._lose(str(exc) or exc.__class__.__name__)
+            return
+        if t >= 1.0:
+            self._ramp_from = None
+
     def tick(self) -> None:
         """Called every pass of the receive loop. Cheap when there is nothing
         to do; retries the device when one is due."""
         if self.active:
             self.service_pulses()
+            self._service_ramp()
             return
         if self.next_retry_at is None:
             return
@@ -261,15 +414,10 @@ class VJoyFeed:
 
     def recenter(self) -> None:
         """Return to a safe neutral state: centred steering, pedals released,
-        no shift in flight."""
-        self._pulse_until = {"up": 0.0, "down": 0.0}
-        self._gear_held = {"up": False, "down": False}
-        if self.active:
-            for button in (BUTTON_GEAR_UP, BUTTON_GEAR_DOWN):
-                try:
-                    self.device.set_button(button, 0)
-                except Exception:
-                    pass
+        no shift in flight, every extra button up. Instant -- the ramped
+        version is fade_to_neutral()."""
+        self._ramp_from = None
+        self._release_buttons()
         self.update(0.0, 0.0, 0.0)
 
     def close(self) -> None:
@@ -282,9 +430,16 @@ class VJoyFeed:
 
     def describe(self) -> str:
         if self.active:
+            extras = bin(self._extra_mask).count("1")
+            if extras:
+                extra_text = "buttons {}-{} = extra (held)".format(
+                    EXTRA_BUTTON_FIRST, EXTRA_BUTTON_FIRST + extras - 1)
+            else:
+                extra_text = "no extra buttons (device has fewer than {})".format(
+                    EXTRA_BUTTON_FIRST)
             return ("vJoy device {}: X axis = steering, Y axis = accel, "
-                    "Z axis = brake, buttons {}/{} = gear up/down").format(
-                        self.device_id, BUTTON_GEAR_UP, BUTTON_GEAR_DOWN)
+                    "Z axis = brake, buttons {}/{} = gear up/down, {}").format(
+                        self.device_id, BUTTON_GEAR_UP, BUTTON_GEAR_DOWN, extra_text)
         return "vJoy device {}: UNAVAILABLE ({})".format(self.device_id, self.error)
 
 
@@ -338,12 +493,13 @@ class ConsoleObserver:
         print(f"\n{message}")
 
     def on_signal_lost(self):
-        print("\n-- signal lost, recentered --")
+        print("\n-- signal lost, easing to neutral --")
 
     def on_signal_back(self):
         print("\n-- signal back --")
 
-    def on_sample(self, steering, accel, brake, axes, hz, packets, gear="--"):
+    def on_sample(self, steering, accel, brake, axes, hz, packets, gear="--",
+                  buttons=0, stale=0):
         bar_pos = int(round((steering + 1.0) * 10))
         bar = "".join("|" if i == bar_pos else "-" for i in range(21))
         if axes is None:
@@ -354,8 +510,8 @@ class ConsoleObserver:
             f"\rsteering: {steering:+.2f} [{bar}] "
             f"| accel: {accel:.2f} | brake: {brake:.2f} "
             f"| {axis_text} "
-            f"| gear: {gear} "
-            f"| {hz:4.0f} Hz | {packets} pkts "
+            f"| gear: {gear} | btn: {format_buttons(buttons):<11} "
+            f"| {hz:4.0f} Hz | {packets} pkts | {stale} stale "
         )
         sys.stdout.flush()
 
@@ -500,6 +656,8 @@ def main(observer=None, stop_event=None) -> int:
 
     peer = None
     packets = 0
+    stale = 0
+    last_seq = None
     window_start = time.monotonic()
     window_count = 0
     hz = 0.0
@@ -508,28 +666,34 @@ def main(observer=None, stop_event=None) -> int:
 
     try:
         while stop_event is None or not stop_event.is_set():
-            # Retries a lost vJoy device when one is due. Runs on every pass,
-            # including the idle ones, so recovery does not wait for a packet.
+            # Retries a lost vJoy device when one is due, finishes shifter
+            # pulses, and drives the failsafe ramp. Runs on every pass,
+            # including the idle ones, so none of that waits for a packet.
             feed.tick()
 
             try:
+                sock.settimeout(RAMP_TICK if feed.ramping else RECV_TIMEOUT)
                 data, addr = sock.recvfrom(2048)
             except socket.timeout:
                 # No packet this tick. If the phone has gone quiet for longer
-                # than the failsafe window, drop the output back to neutral.
+                # than the failsafe window, ease the output back to neutral.
                 if (
                     last_packet is not None
                     and not signal_lost
                     and time.monotonic() - last_packet > SIGNAL_TIMEOUT
                 ):
-                    feed.recenter()
+                    feed.fade_to_neutral()
                     signal_lost = True
                     hz = 0.0
+                    # The phone may come back with a fresh counter (app
+                    # restarted); do not hold it to the old one.
+                    last_seq = None
                     observer.on_signal_lost()
                 continue
 
             if peer != addr:
                 peer = addr
+                last_seq = None
                 observer.on_peer(addr)
 
             try:
@@ -538,17 +702,34 @@ def main(observer=None, stop_event=None) -> int:
                 observer.on_bad_packet(f"[skipped unparseable packet: {data[:60]!r}]")
                 continue
 
+            # Late or reordered packet? A stale steering sample applied after
+            # a fresh one is a visible twitch, so it is dropped rather than
+            # played. Clients that predate "seq" simply skip this check.
+            seq = msg.get("seq")
+            if seq is not None:
+                try:
+                    seq = int(seq)
+                except (TypeError, ValueError):
+                    seq = None
+            if seq is not None:
+                if is_stale(seq, last_seq):
+                    stale += 1
+                    continue
+                last_seq = seq
+
             try:
-                steering = float(msg.get("steering", 0.0))
+                steering = max(-1.0, min(1.0, float(msg.get("steering", 0.0))))
                 # Pedals are 0.0..1.0 floats now. float() also accepts the old
                 # booleans, so a client still sending true/false keeps working.
                 accel = max(0.0, min(1.0, float(msg.get("accel", 0.0))))
                 brake = max(0.0, min(1.0, float(msg.get("brake", 0.0))))
+                buttons = int(msg.get("buttons", 0)) & EXTRA_BUTTON_MASK
             except (TypeError, ValueError):
                 observer.on_bad_packet(
                     "[skipped packet with bad control value: steering={!r} "
-                    "accel={!r} brake={!r}]".format(
-                        msg.get("steering"), msg.get("accel"), msg.get("brake")))
+                    "accel={!r} brake={!r} buttons={!r}]".format(
+                        msg.get("steering"), msg.get("accel"), msg.get("brake"),
+                        msg.get("buttons")))
                 continue
             gear_up = bool(msg.get("gear_up", False))
             gear_down = bool(msg.get("gear_down", False))
@@ -558,7 +739,7 @@ def main(observer=None, stop_event=None) -> int:
                 signal_lost = False
             last_packet = time.monotonic()
 
-            feed.update(steering, accel, brake, gear_up, gear_down)
+            feed.update(steering, accel, brake, gear_up, gear_down, buttons)
 
             packets += 1
             window_count += 1
@@ -572,7 +753,8 @@ def main(observer=None, stop_event=None) -> int:
                 if feed.active else None
             )
             gear = "UP" if gear_up else ("DN" if gear_down else "--")
-            observer.on_sample(steering, accel, brake, axes, hz, packets, gear)
+            observer.on_sample(steering, accel, brake, axes, hz, packets, gear,
+                               buttons=buttons, stale=stale)
     except KeyboardInterrupt:
         observer.on_stop()
     finally:

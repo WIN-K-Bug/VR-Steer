@@ -359,14 +359,15 @@ class TrayObserver:
         self.log.write(message)
 
     def on_signal_lost(self):
-        self.state.set(connection="signal lost, recentered", tone="waiting", hz=0.0)
-        self.log.write("-- signal lost, recentered --")
+        self.state.set(connection="signal lost, easing to neutral", tone="waiting", hz=0.0)
+        self.log.write("-- signal lost, easing to neutral --")
 
     def on_signal_back(self):
         self.state.set(connection="phone connected", tone="live")
         self.log.write("-- signal back --")
 
-    def on_sample(self, steering, accel, brake, axes, hz, packets, gear="--"):
+    def on_sample(self, steering, accel, brake, axes, hz, packets, gear="--",
+                  buttons=0, stale=0):
         self.state.set(steering=steering, accel=accel, brake=brake,
                        hz=hz, packets=packets, tone="live")
         now = time.monotonic()
@@ -376,8 +377,8 @@ class TrayObserver:
                 f"active: steering {steering:+.2f} accel {accel:.2f} "
                 f"brake {brake:.2f} "
                 f"axes {axes if axes is not None else '(vJoy inactive)'} "
-                f"gear {gear} "
-                f"{hz:.0f}Hz {packets} pkts"
+                f"gear {gear} buttons {receiver.format_buttons(buttons)} "
+                f"{hz:.0f}Hz {packets} pkts {stale} stale"
             )
 
     def on_stop(self):

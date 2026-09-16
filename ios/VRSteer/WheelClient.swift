@@ -33,7 +33,12 @@ final class WheelClient: ObservableObject {
         /// axes with them.
         let accel: Double
         let brake: Double
+        /// Climbs by one per packet so the receiver can drop anything that
+        /// arrives late or out of order.
+        let seq: Int
     }
+
+    private var seq = 0
 
     // MARK: - Discovery
 
@@ -107,10 +112,12 @@ final class WheelClient: ObservableObject {
     /// Called at ~60 Hz. Silently drops the packet if we aren't connected yet.
     func send(steering: Double, accel: Double, brake: Double) {
         guard let connection, connection.state == .ready else { return }
+        seq += 1
         let packet = Packet(
             steering: steering,
             accel: min(max(accel, 0), 1),
-            brake: min(max(brake, 0), 1)
+            brake: min(max(brake, 0), 1),
+            seq: seq
         )
         guard let data = try? encoder.encode(packet) else { return }
 

@@ -73,9 +73,12 @@ class Sender:
         self.sent = 0
 
     def send(self, steering: float, accel: float, brake: float) -> None:
+        # seq is what the receiver uses to drop late or reordered packets;
+        # the phone sends it too, so the fake must or it would look ancient.
         packet = {"steering": round(float(steering), 3),
                   "accel": round(max(0.0, min(1.0, float(accel))), 3),
-                  "brake": round(max(0.0, min(1.0, float(brake))), 3)}
+                  "brake": round(max(0.0, min(1.0, float(brake))), 3),
+                  "seq": self.sent + 1}
         self.sock.sendto(json.dumps(packet).encode("utf-8"), self.addr)
         self.sent += 1
 

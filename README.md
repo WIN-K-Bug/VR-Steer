@@ -38,7 +38,7 @@ That one file does everything:
 When it's running you'll see a tray icon. That's it — no terminal, no configuration.
 
 > **Then open vJoyConf** (installed alongside vJoy) and make sure **Device 1** has the
-> **X, Y and Z axes** enabled and at least **2 buttons**. This is the one manual step, and only
+> **X, Y and Z axes** enabled and **8 buttons** (2 is enough for the paddles alone; 8 also unlocks the six centre buttons). This is the one manual step, and only
 > needed once.
 
 ### 2. Phone — install the app
@@ -68,6 +68,12 @@ You'll need to allow "install from unknown sources" the first time.
 | **BRAKE** bar (left side) | Z axis | Brake |
 | **GEAR UP** paddle (top right) | Button 1 | Shift up |
 | **GEAR DN** paddle (top left) | Button 2 | Shift down |
+| **HANDBRAKE** (centre grid) | Button 3 | Handbrake — or anything |
+| **PIT LIMIT** | Button 4 | Pit limiter — or anything |
+| **DRS** | Button 5 | DRS — or anything |
+| **KERS** | Button 6 | KERS / boost — or anything |
+| **LIGHTS** | Button 7 | Headlights — or anything |
+| **LOOK BACK** | Button 8 | Look back — or anything |
 
 Both pedal bars are **analog** — the top of the bar is 100%, the bottom is 0%. Touch anywhere to
 set the value, slide up and down to modulate without lifting off, release to snap back to zero
@@ -76,15 +82,34 @@ on/off.
 
 The paddles are momentary: **one press is one gear change**, no matter how long you hold.
 
-**Tap *Center Steering* whenever you pick the phone back up.** It captures whatever angle you're
+The six centre buttons are **held**, like the buttons on a real wheel: down while your thumb is
+on them, up when it lifts. The labels are just the assignments most people reach for first —
+they are plain joystick buttons 3–8, so bind them to whatever your game needs.
+
+**Tap *Center* whenever you pick the phone back up.** It captures whatever angle you're
 holding as the new straight-ahead, so you never have to hold the phone flat.
+
+**Tap *Settings*** to tune the feel. Everything applies instantly and is saved on the phone:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Full lock | Degrees of tilt each way that reach full steering. Lower is twitchier. | 45° |
+| Deadzone | Band around centre that reads as straight ahead, so a resting hand doesn't wander the car. | 3% |
+| Response curve | 1.00 is linear. Higher gives finer control near centre, still full lock at the edges. | 1.00 |
+| Smoothing | Low-pass on the steering signal. Calms hand tremor, adds a touch of lag. | 25% |
+| Invert steering | Flip left and right. | Off |
+| Haptics | A short buzz on each shift, on each centre button, and when the PC link comes or goes. | On |
+
+The settings screen shows a live steering preview, so tilt the phone while you drag a slider to
+feel the difference.
 
 ---
 
 ## Checking it works
 
 `Win+R` → `joy.cpl` → select **vJoy Device** → **Properties**. Tilt the phone and slide the bars;
-the X / Y / Z axes should move smoothly and buttons 1 and 2 should blink when you tap the paddles.
+the X / Y / Z axes should move smoothly, buttons 1 and 2 should blink when you tap the paddles,
+and buttons 3–8 should stay lit while you hold the centre buttons.
 If that panel responds, your game will too.
 
 ---
@@ -186,16 +211,22 @@ The phone reads its orientation sensor at 100 Hz, converts the tilt to a steerin
 −1.0 and +1.0, and streams small JSON packets over UDP:
 
 ```json
-{"steering": -0.42, "accel": 0.73, "brake": 0.0, "gear_up": false, "gear_down": false}
+{"steering": -0.42, "accel": 0.73, "brake": 0.0, "gear_up": false, "gear_down": false,
+ "seq": 1234, "buttons": 5}
 ```
+
+`seq` counts up by one per packet so the PC can throw away anything that arrives late or out of
+order — WiFi reorders more than you'd think, and a stale steering sample played after a fresh one
+is a visible twitch. `buttons` is a bit mask of the six centre buttons (bit 0 = button 3).
 
 The PC advertises itself over Bonjour/mDNS as `_wheelbridge._udp`, which is how the phone finds
 it without you typing an IP. The receiver feeds each packet into **vJoy**, a virtual joystick
 driver, and games read that like any other controller.
 
 A few things it does to stay out of your way: it recovers on its own if vJoy is taken by another
-program, keeps retrying at login until the network is ready, recenters everything if the phone
-goes quiet mid-corner, and refuses to run twice at once.
+program, keeps retrying at login until the network is ready, eases everything back to neutral
+over 0.3 s if the phone goes quiet mid-corner (buttons release instantly; the axes glide rather
+than snap), and refuses to run twice at once.
 
 The details, and why each of those exists, are in
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.

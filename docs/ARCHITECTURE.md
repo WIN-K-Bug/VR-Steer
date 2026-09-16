@@ -144,17 +144,51 @@ find and disable later.
 
 ## Notes on choices
 
-- **Steering range:** full lock at 45° of tilt each way
-  (`MotionManager.fullLockAngle`). A starting guess — tuning belongs to Phase 3.
+- **Steering pipeline (Android `MotionReader`):** every stage is a pure
+  function of the raw angle and a `WheelSettings` value, in this order:
+  wrap the delta into ±π → optional invert → divide by the lock angle and
+  clamp → deadzone with rescale → curve → exponential smoothing. The deadzone
+  is rescaled (`(|x| − dz) / (1 − dz)`) rather than clipped so the output
+  starts from 0 at the deadzone edge and still reaches 1.0 at full lock; a
+  plain clip leaves a step you have to jump over on every corner entry. The
+  curve is `|x|^curve` with the sign restored, so it changes the middle of the
+  range and never the extremes. Smoothing runs on the shaped output, not the
+  raw angle, which sidesteps the wrap-around problem entirely. Settings live
+  in `SharedPreferences` (`vrsteer_settings`) and stream into the reader as a
+  `StateFlow`, so a slider on the settings screen changes the very next
+  sample.
 - **Roll wrap:** held like a wheel the phone's roll sits near ±π, where the
-  value wraps. `normalize` folds the delta back into ±π first, otherwise
+  value wraps. `wrappedDelta` folds the delta back into ±π first, otherwise
   crossing that point snaps steering to full opposite lock.
-- **Pedals** use a zero-distance `DragGesture`, not `Button`, so the value stays
-  `true` for as long as your finger is down.
-- **Dropout failsafe:** if no packet arrives for 0.5s (`SIGNAL_TIMEOUT`), the X
-  axis recentres and both buttons release. Without it, a WiFi drop mid-corner
-  would leave the wheel pinned at full lock. The console prints
-  `-- signal lost, recentered --`, then `-- signal back --` when packets resume.
+- **Pedals** use raw pointer events, not a tap or drag gesture, so the value
+  comes from the first touch and every movement after it.
+- **Sequence numbers:** each packet carries `seq`, incremented per send. The
+  receiver drops a packet whose `seq` is at or below the last one seen
+  (`is_stale`) — a late or reordered UDP datagram applied after a fresher
+  one is a visible twitch. A jump backwards of `SEQ_RESET_GAP` (1000) or
+  more is a restarted client and is accepted; the counter is also forgotten
+  on a peer change and after a signal loss, so an app restart never gets
+  held to the old numbering. Clients that don't send `seq` skip the check.
+- **Extra buttons:** `buttons` is a 6-bit mask, bit 0 = vJoy button 3. These
+  are *held*, mirroring the mask directly; only bits that changed are written
+  to the driver. The receiver asks the DLL how many buttons Device 1 has
+  (`GetVJDButtonNumber`, reached via `pyvjoy._sdk._vj` because the wrapper
+  doesn't expose it) and masks off anything the device lacks, so a 2-button
+  configuration keeps working with the paddles alone.
+- **Dropout failsafe:** if no packet arrives for 0.5s (`SIGNAL_TIMEOUT`), all
+  buttons release immediately and the three axes ease to neutral over 0.3s
+  (`FAILSAFE_RAMP_SECONDS`, driven from `VJoyFeed.tick()`; the receive loop
+  shortens its socket timeout to `RAMP_TICK` while ramping so the ramp is
+  ~15 steps rather than 3). Snapping from full lock to centre on a
+  half-second WiFi blip was exactly the jolt that puts a car in the wall.
+  A packet arriving mid-ramp cancels it and takes over. The console prints
+  `-- signal lost, easing to neutral --`, then `-- signal back --` when
+  packets resume. `recenter()` is still the instant version, used at
+  shutdown.
+- **Haptics** go through `View.performHapticFeedback`, not the Vibrator
+  service: no `VIBRATE` permission, and the phone's own touch-feedback
+  setting is respected. Shifts and connection changes use `CONFIRM` /
+  `REJECT` on API 30+, with older constants as fallback.
 - **vJoy unavailable** degrades to print-only rather than exiting, so a vJoy
   problem stays distinguishable from a phone problem.
 - **No `SO_REUSEADDR`:** on Windows it would let a second copy of the script
