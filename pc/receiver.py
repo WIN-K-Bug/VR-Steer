@@ -180,8 +180,14 @@ class VJoyFeed:
             # packet with a handbrake press into a "lost device" error.
             extra_mask = self._probe_extra_buttons()
             for i in range(EXTRA_BUTTON_COUNT):
-                if extra_mask >> i & 1:
+                if not (extra_mask >> i & 1):
+                    continue
+                try:
                     device.set_button(EXTRA_BUTTON_FIRST + i, 0)
+                except Exception:
+                    # The count said it exists but the driver disagrees.
+                    # Believe the driver; the paddles still matter more.
+                    extra_mask &= ~(1 << i)
         except Exception as exc:
             self._fail(str(exc) or exc.__class__.__name__)
             return
@@ -195,10 +201,16 @@ class VJoyFeed:
         """Bit mask of the extra buttons Device 1 actually has.
 
         pyvjoy does not wrap GetVJDButtonNumber; it is reached through the
-        raw DLL handle the wrapper keeps as _sdk._vj. If neither is there,
-        assume the full set: pyvjoy's set_button returns False rather than
-        raising for a button the device lacks, so the worst case is a
-        describe() line that over-promises, not a broken session."""
+        raw DLL handle the wrapper keeps as _sdk._vj.
+
+        If the count cannot be read, assume NO extra buttons rather than all
+        six. Writing to a button the device does not have raises
+        vJoyButtonException, which is indistinguishable from losing the
+        device -- so an optimistic guess on a 2-button configuration would
+        turn every handbrake press into a disconnect-and-retry cycle
+        mid-race. Guessing low only costs the extra buttons, and
+        _forget_missing_button() promotes the mask back down if a write ever
+        does fail."""
         sdk = pyvjoy._sdk
         count = None
         for owner in (sdk, getattr(sdk, "_vj", None)):
@@ -211,9 +223,24 @@ class VJoyFeed:
             except Exception:
                 continue
         if count is None:
-            count = EXTRA_BUTTON_FIRST - 1 + EXTRA_BUTTON_COUNT
+            return 0
         available = max(0, min(EXTRA_BUTTON_COUNT, count - (EXTRA_BUTTON_FIRST - 1)))
         return (1 << available) - 1
+
+    def _forget_missing_button(self, index: int) -> None:
+        """A write to extra button `index` failed. Assume the device simply
+        does not have it and stop addressing it, instead of treating a
+        missing button as a lost device."""
+        bit = 1 << index
+        self._extra_mask &= ~bit
+        self._extra_down &= ~bit
+        message = ("!! vJoy device {} rejected button {}; disabling it for "
+                   "this session (check the button count in vJoyConf)").format(
+                       self.device_id, EXTRA_BUTTON_FIRST + index)
+        if self.on_error:
+            self.on_error(message)
+        else:
+            print("\n" + message)
 
     def _fail(self, reason: str) -> None:
         self.device = None
@@ -260,9 +287,17 @@ class VJoyFeed:
             wanted = int(extra) & self._extra_mask
             changed = wanted ^ self._extra_down
             for i in range(EXTRA_BUTTON_COUNT):
-                if changed >> i & 1:
+                if not (changed >> i & 1):
+                    continue
+                try:
                     self.device.set_button(EXTRA_BUTTON_FIRST + i, (wanted >> i) & 1)
-                    self._extra_down ^= 1 << i
+                except Exception:
+                    # The axes above wrote fine, so the device is alive and
+                    # this is a button it does not have. Drop it and carry on
+                    # rather than reporting a lost device.
+                    self._forget_missing_button(i)
+                    continue
+                self._extra_down ^= 1 << i
         except Exception as exc:
             # Lost the device mid-session (vJoyConf reconfigured, driver
             # restarted, another program grabbed it). Keep receiving and

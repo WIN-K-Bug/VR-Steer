@@ -12,8 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,6 +28,17 @@ import androidx.compose.ui.unit.dp
 import com.vrsteer.wheel.Haptics
 import com.vrsteer.wheel.MotionReader
 import com.vrsteer.wheel.WheelClient
+
+/** One complete set of control values, so snapshotFlow can emit them
+ *  together and only when something actually changed. */
+private data class Controls(
+    val steering: Double,
+    val accel: Float,
+    val brake: Float,
+    val gearUp: Boolean,
+    val gearDown: Boolean,
+    val buttons: Int,
+)
 
 /**
  * The driving screen. Brake column on the left, throttle on the right, and
@@ -53,10 +65,23 @@ internal fun WheelScreen(
 
     // The send loop reads these at its own fixed rate (SEND_HZ); this just
     // keeps it fed with whatever the UI currently shows.
-    SideEffect {
-        client.setControls(
-            steering, accel.toDouble(), brake.toDouble(), gearUp, gearDown, extraButtons,
-        )
+    //
+    // snapshotFlow, NOT SideEffect. A SideEffect only runs after a
+    // recomposition, and a value that is read *only* inside the effect never
+    // causes one -- so pressing a centre button changed `extraButtons` and
+    // nothing was ever sent. It appeared to work purely because the steering
+    // readout recomposes as the phone moves; resting the phone flat on a
+    // desk made button presses vanish. snapshotFlow observes the state
+    // itself, so every change is pushed regardless of what is drawn.
+    LaunchedEffect(client) {
+        snapshotFlow {
+            Controls(steering, accel, brake, gearUp, gearDown, extraButtons)
+        }.collect { c ->
+            client.setControls(
+                c.steering, c.accel.toDouble(), c.brake.toDouble(),
+                c.gearUp, c.gearDown, c.buttons,
+            )
+        }
     }
 
     Row(

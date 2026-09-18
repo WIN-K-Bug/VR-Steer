@@ -228,6 +228,12 @@ program, keeps retrying at login until the network is ready, eases everything ba
 over 0.3 s if the phone goes quiet mid-corner (buttons release instantly; the axes glide rather
 than snap), and refuses to run twice at once.
 
+The phone also remembers the address that worked last time and starts streaming to it the instant
+you open the app, so you are driving in about two seconds instead of waiting on discovery. Android's
+mDNS can take a minute or simply never answer even on a healthy network, so discovery is treated as
+a bonus rather than a requirement. While it is still catching up the pill reads **Reconnecting** —
+the controls already work in that state.
+
 The details, and why each of those exists, are in
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 

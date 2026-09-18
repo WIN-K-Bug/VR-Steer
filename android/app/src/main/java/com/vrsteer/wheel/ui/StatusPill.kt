@@ -36,9 +36,12 @@ internal fun StatusPill(status: WheelClient.Status, modifier: Modifier = Modifie
     val accent = when (status) {
         is WheelClient.Status.Connected -> Green
         is WheelClient.Status.Searching -> Amber
+        is WheelClient.Status.Reconnecting -> Cyan
         is WheelClient.Status.Disconnected -> Red
     }
-    val searching = status is WheelClient.Status.Searching
+    // Both of these are "working on it" states, and both breathe.
+    val searching = status is WheelClient.Status.Searching ||
+        status is WheelClient.Status.Reconnecting
 
     val transition = rememberInfiniteTransition(label = "statusPulse")
     val pulse by transition.animateFloat(

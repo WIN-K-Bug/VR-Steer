@@ -33,7 +33,10 @@ import java.util.Locale
  * visible twitch. "buttons" is a bit mask of the six extra held buttons,
  * bit 0 = vJoy button 3 through bit 5 = vJoy button 8.
  */
-class WheelClient(private val nsdManager: NsdManager) {
+class WheelClient(
+    private val nsdManager: NsdManager,
+    private val endpoints: EndpointCache? = null,
+) {
 
     companion object {
         const val SERVICE_TYPE = "_wheelbridge._udp"
@@ -43,18 +46,35 @@ class WheelClient(private val nsdManager: NsdManager) {
         const val SEND_HZ = 100L
         /** Number of extra held buttons carried in the mask. */
         const val EXTRA_BUTTON_COUNT = 6
+        /**
+         * How long to let discovery run before tearing it down and starting
+         * it again, while nothing has been resolved.
+         *
+         * NsdManager discovery dies quietly: it reports started, then never
+         * calls onServiceFound, even with the service plainly answering
+         * queries from another machine on the same access point. Observed
+         * here going 90s with nothing while a desktop browser resolved the
+         * same service in under a second. There is no callback for "I have
+         * given up", so the only cure is to restart it periodically.
+         */
+        private const val DISCOVERY_RESTART_MS = 15_000L
         private const val EXTRA_MASK = (1 shl EXTRA_BUTTON_COUNT) - 1
         private const val TAG = "WheelClient"
     }
 
     sealed class Status {
         data object Searching : Status()
+        /** Streaming to the address that worked last time, while discovery
+         *  catches up. The controls already work in this state. */
+        data class Reconnecting(val name: String) : Status()
         data class Connected(val name: String) : Status()
         data object Disconnected : Status()
 
         val label: String
             get() = when (this) {
                 is Searching -> "Searching..."
+                is Reconnecting ->
+                    if (name.isBlank()) "Reconnecting..." else "Reconnecting to $name"
                 is Connected -> "Connected to $name"
                 is Disconnected -> "Disconnected"
             }
@@ -76,6 +96,10 @@ class WheelClient(private val nsdManager: NsdManager) {
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var sendJob: Job? = null
+    private var watchdogJob: Job? = null
+    /** Last-known-good endpoint, read at start() and applied by the send
+     *  loop so no name resolution happens on the main thread. */
+    @Volatile private var resume: EndpointCache.Endpoint? = null
 
     // NsdManager.resolveService fails with FAILURE_ALREADY_ACTIVE if a resolve
     // is already in flight, so resolves are queued and run one at a time.
@@ -87,14 +111,42 @@ class WheelClient(private val nsdManager: NsdManager) {
 
     fun start(scope: CoroutineScope) {
         isStarted = true
+        resume = runCatching { endpoints?.load() }.getOrNull()
         startDiscovery()
         startSending(scope)
+        startDiscoveryWatchdog(scope)
+    }
+
+    /** Restarts discovery for as long as nothing has been resolved. See
+     *  [DISCOVERY_RESTART_MS] for why this is necessary. */
+    private fun startDiscoveryWatchdog(scope: CoroutineScope) {
+        watchdogJob?.cancel()
+        watchdogJob = scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(DISCOVERY_RESTART_MS)
+                if (!isStarted) continue
+                // Once the PC has been resolved there is nothing to hunt for.
+                if (_status.value is Status.Connected) continue
+
+                Log.w(TAG, "nothing resolved yet, restarting mDNS discovery")
+                discoveryListener?.let {
+                    runCatching { nsdManager.stopServiceDiscovery(it) }
+                }
+                discoveryListener = null
+                // stopServiceDiscovery is asynchronous; starting again too
+                // soon comes back as FAILURE_ALREADY_ACTIVE.
+                delay(700)
+                if (isStarted && discoveryListener == null) startDiscovery()
+            }
+        }
     }
 
     fun stop() {
         isStarted = false
         sendJob?.cancel()
         sendJob = null
+        watchdogJob?.cancel()
+        watchdogJob = null
         discoveryListener?.let {
             runCatching { nsdManager.stopServiceDiscovery(it) }
         }
@@ -107,7 +159,12 @@ class WheelClient(private val nsdManager: NsdManager) {
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
                 if (!isStarted) return
-                _status.value = Status.Searching
+                // Don't overwrite a state that is already better than this.
+                // The watchdog restarts discovery every 15s, and each restart
+                // fires this -- which was dropping the pill back to
+                // "Searching" while packets were happily flowing to the
+                // cached address.
+                if (host == null) _status.value = Status.Searching
             }
 
             override fun onServiceFound(service: NsdServiceInfo) {
@@ -178,8 +235,15 @@ class WheelClient(private val nsdManager: NsdManager) {
                 if (!isStarted) return
                 host = info.host
                 port = info.port
+                resume = null
                 _status.value = Status.Connected(info.serviceName)
                 Log.i(TAG, "resolved ${info.serviceName} -> ${info.host}:${info.port}")
+                // Remember it, so the next launch does not have to wait for
+                // discovery before the controls work.
+                val address = info.host?.hostAddress
+                if (address != null) {
+                    runCatching { endpoints?.save(address, info.port, info.serviceName) }
+                }
                 resolveNext()
             }
 
@@ -234,6 +298,22 @@ class WheelClient(private val nsdManager: NsdManager) {
             // Only the send loop touches this, so no atomics needed. Starts
             // at 1 so the receiver's "nothing seen yet" state (0) is distinct.
             var seq = 0L
+
+            // Head start from the cached address. Done here, on the IO
+            // dispatcher, because turning a string into an InetAddress is
+            // not something to do on the main thread.
+            resume?.let { cached ->
+                val address = runCatching { InetAddress.getByName(cached.host) }.getOrNull()
+                if (address != null && host == null) {
+                    host = address
+                    port = cached.port
+                    if (_status.value !is Status.Connected) {
+                        _status.value = Status.Reconnecting(cached.name)
+                    }
+                    Log.i(TAG, "streaming to last known ${cached.host}:${cached.port} " +
+                        "while discovery runs")
+                }
+            }
 
             try {
                 while (isActive) {

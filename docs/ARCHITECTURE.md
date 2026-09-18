@@ -185,6 +185,36 @@ find and disable later.
   `-- signal lost, easing to neutral --`, then `-- signal back --` when
   packets resume. `recenter()` is still the instant version, used at
   shutdown.
+- **Discovery is not trusted to work.** On the network this was built on,
+  Android's `NsdManager` regularly reports discovery started and then never
+  calls `onServiceFound` — measured going 90 seconds with nothing while a
+  desktop mDNS browser resolved the same service in under a second, with
+  both devices on the same access point and ordinary unicast (ping) working
+  fine at 4 ms. There is no "I gave up" callback, so two things compensate:
+  `EndpointCache` stores the last address that worked and the send loop
+  starts streaming to it the moment the app opens (UDP needs no handshake,
+  so there is nothing to wait for), and a watchdog tears discovery down and
+  restarts it every 15 seconds until something resolves. Measured effect:
+  connected in about 2 seconds instead of 42–90+. Discovery still runs and
+  still wins when it answers, which is what corrects the address if the PC
+  moves. The pill shows `Reconnecting to NAME` in that state, because
+  claiming `Connected` before mDNS confirms would be a guess.
+- **Control state is pushed with `snapshotFlow`, never `SideEffect`.** A
+  `SideEffect` only runs after a recomposition, and Compose only recomposes
+  for state that something actually *reads during composition*. The extra
+  button mask was read solely inside the effect, so pressing a centre button
+  changed it and nothing was ever sent. It looked fine in testing only
+  because the steering readout recomposes constantly as the phone moves —
+  resting the phone flat on a desk made button presses disappear entirely.
+  `snapshotFlow` observes the state itself, so every change is pushed
+  whether or not it is drawn.
+- **Extra buttons the device may not have.** `pyvjoy`'s `SetBtn` *raises*
+  for a button number the device lacks, which is indistinguishable from
+  losing the device — so an optimistic guess would turn a handbrake press on
+  a 2-button vJoy into a disconnect-and-retry loop mid-race. The count is
+  probed via `GetVJDButtonNumber`, an unreadable count means assume none,
+  and a refusal at any point drops just that button for the session
+  (`_forget_missing_button`) rather than reporting a dead device.
 - **Haptics** go through `View.performHapticFeedback`, not the Vibrator
   service: no `VIBRATE` permission, and the phone's own touch-feedback
   setting is respected. Shifts and connection changes use `CONFIRM` /

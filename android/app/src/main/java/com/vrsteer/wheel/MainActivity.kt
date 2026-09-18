@@ -11,7 +11,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +45,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         motion = MotionReader(getSystemService(Context.SENSOR_SERVICE) as SensorManager)
-        client = WheelClient(getSystemService(Context.NSD_SERVICE) as NsdManager)
+        client = WheelClient(
+            getSystemService(Context.NSD_SERVICE) as NsdManager,
+            EndpointCache(this),
+        )
         settingsStore = SettingsStore(this)
         haptics = Haptics(window.decorView) { settingsStore.current.haptics }
 
@@ -80,7 +83,9 @@ class MainActivity : ComponentActivity() {
                 // buttons are released because nothing on this screen holds
                 // them.
                 val steering by motion.steering.collectAsState()
-                SideEffect { client.setControls(steering, 0.0, 0.0, false, false, 0) }
+                LaunchedEffect(steering) {
+                    client.setControls(steering, 0.0, 0.0, false, false, 0)
+                }
 
                 SettingsScreen(
                     settings = settings,
