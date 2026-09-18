@@ -94,14 +94,15 @@ holding as the new straight-ahead, so you never have to hold the phone flat.
 | Setting | What it does | Default |
 |---|---|---|
 | Full lock | Degrees of tilt each way that reach full steering. Lower is twitchier. | 45° |
-| Deadzone | Band around centre that reads as straight ahead, so a resting hand doesn't wander the car. | 3% |
+| Deadzone | Band around centre that reads as straight ahead, so a resting hand doesn't wander the car. Off by default: it is a band where the car does not respond at all, which feels like the steering sticking at centre. | 0% |
 | Response curve | 1.00 is linear. Higher gives finer control near centre, still full lock at the edges. | 1.00 |
-| Smoothing | Low-pass on the steering signal. Calms hand tremor, adds a touch of lag. | 25% |
+| Smoothing | Low-pass on the steering signal. Calms hand tremor, adds a touch of lag. | 0% |
 | Invert steering | Flip left and right. | Off |
 | Haptics | A short buzz on each shift, on each centre button, and when the PC link comes or goes. | On |
 
 The settings screen shows a live steering preview, so tilt the phone while you drag a slider to
-feel the difference.
+feel the difference. The defaults give the direct, unfiltered response the app has always had, so
+every one of these is something you turn on rather than something you have to undo.
 
 ---
 

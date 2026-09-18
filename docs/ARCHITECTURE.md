@@ -185,6 +185,17 @@ find and disable later.
   `-- signal lost, easing to neutral --`, then `-- signal back --` when
   packets resume. `recenter()` is still the instant version, used at
   shutdown.
+- **Tuning defaults are neutral, and that is deliberate.** Deadzone and
+  smoothing both ship at 0, so an untouched install behaves exactly like the
+  app did before the settings screen existed. They were briefly defaulted to
+  3% and 25%, which was a mistake: a 3% deadzone at the default 45-degree
+  lock is a 2.7-degree band where the car does not respond at all, and since
+  the readout only shows two decimals the visibly-stuck-at-0.00 region grew
+  about sevenfold, from roughly 0.45 degrees of tilt to 3.1. It was reported
+  from real driving as the steering "staying at 0.00 longer while tilting",
+  which is precisely what a deadzone is. A filter that makes the wheel ignore
+  genuine movement is something a driver should switch on, never something
+  they have to discover and undo. A unit check asserts these stay at 0.
 - **Discovery is not trusted to work.** On the network this was built on,
   Android's `NsdManager` regularly reports discovery started and then never
   calls `onServiceFound` — measured going 90 seconds with nothing while a

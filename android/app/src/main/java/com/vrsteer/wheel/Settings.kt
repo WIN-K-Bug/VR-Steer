@@ -15,15 +15,31 @@ import kotlinx.coroutines.flow.StateFlow
 data class WheelSettings(
     /** Tilt, in degrees each way, that reaches full lock. Smaller = twitchier. */
     val fullLockDegrees: Float = 45f,
-    /** Fraction of travel around centre that reads as exactly zero, so a
-     *  resting hand does not wander the car. */
-    val deadzone: Float = 0.03f,
+    /**
+     * Fraction of travel around centre that reads as exactly zero, so a
+     * resting hand does not wander the car.
+     *
+     * Off by default. A deadzone is the one setting here that makes the
+     * wheel do *nothing* in response to real movement, and at the default
+     * 45-degree lock even 3% is a 2.7-degree band where the car does not
+     * respond at all -- which reads as the steering sticking at centre
+     * before it breaks free. Worth switching on if you rest the phone on
+     * your lap; not worth paying for if you hold it.
+     */
+    val deadzone: Float = 0f,
     /** Response curve exponent. 1.0 is linear; higher gives finer control near
      *  centre and keeps full lock at the extremes. */
     val curve: Float = 1.0f,
-    /** Low-pass strength on the steering signal. 0 is raw; higher is calmer
-     *  but adds a little lag. */
-    val smoothing: Float = 0.25f,
+    /**
+     * Low-pass strength on the steering signal. 0 is raw; higher is calmer
+     * but adds a little lag.
+     *
+     * Also off by default, for the same reason: this is a filter you should
+     * reach for if your hands shake, not something to pay for unasked. The
+     * defaults reproduce the direct, unfiltered response the app had before
+     * these settings existed, and every knob here is opt-in from there.
+     */
+    val smoothing: Float = 0f,
     /** Flip left/right, for anyone whose device reads the other way. */
     val invertSteering: Boolean = false,
     /** Buzz on shifts and on connection changes. */
