@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Connect a phone - VR-Steer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme:dark; --cyan:#22d3ee; --cyan-soft:#67e8f9; --green:#22c55e; --amber:#eab308;
+  --text:#dceaf2; --dim:#9fb0bd; --line:rgba(255,255,255,.14); }
+* { box-sizing:border-box; margin:0; }
+[hidden] { display:none !important; }
+body { min-height:100vh; display:grid; place-items:center; padding:32px 24px; color:var(--text);
+  background:linear-gradient(#101720,#06090c) fixed; font:17px/1.5 system-ui,sans-serif; }
+main { width:100%; max-width:920px; display:grid; grid-template-columns:minmax(0,360px) minmax(0,1fr); gap:32px 56px; align-items:center; }
+h1 { font-size:36px; line-height:1.1; letter-spacing:-.02em; grid-column:1/-1; }
+#code { background:#fff; border-radius:24px; padding:14px; aspect-ratio:1; }
+#code svg { display:block; width:100%; height:100%; }
+#typed { margin-top:14px; text-align:center; color:var(--dim); }
+#typed b { display:block; color:var(--cyan-soft); font:600 20px ui-monospace,Consolas,monospace; user-select:all; }
+ol { list-style:none; padding:0; display:grid; gap:22px; }
+ol li { display:grid; grid-template-columns:36px 1fr; gap:0 16px; color:var(--dim); }
+ol li::before { content:""; width:28px; height:28px; border-radius:50%; border:2px solid var(--line); grid-row:span 2; margin-top:1px; }
+ol b { display:block; font-size:20px; line-height:1.4; }
+li.now, li.done b { color:var(--text); }
+li.now::before { border-color:var(--cyan); background:radial-gradient(var(--cyan) 38%,transparent 42%); animation:pulse 1.2s ease-in-out infinite alternate; }
+li.done::before { border-color:var(--green); background:var(--green)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2304220f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E"); }
+li:not(.now) span { display:none; }
+@keyframes pulse { from { box-shadow:0 0 0 0 rgba(34,211,238,.35); } to { box-shadow:0 0 0 8px rgba(34,211,238,.08); } }
+details { grid-column:1/-1; color:var(--dim); border-top:1px solid var(--line); padding-top:18px; }
+summary { cursor:pointer; color:var(--text); font-weight:600; }
+details ul { padding-left:1.2em; margin-top:10px; display:grid; gap:6px; }
+#message { max-width:520px; text-align:center; }
+#message p { color:var(--dim); margin-top:12px; font-size:19px; }
+#message::before { content:""; display:block; width:72px; height:72px; margin:0 auto 24px; border-radius:50%; background:var(--amber); opacity:.9; }
+#message[data-tone=good]::before { background:var(--green)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2304220f' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12.5l3.5 3.5 7-8'/%3E%3C/svg%3E"); }
+@media (max-width:760px) { main { grid-template-columns:1fr; } #code { max-width:320px; margin:auto; } }
+@media (prefers-reduced-motion:reduce) { li.now::before { animation:none; } }
+</style>
+</head>
+<body>
+<main id="steps" hidden>
+  <h1>Connect a phone</h1>
+  <div>
+    <div id="code"></div>
+    <div id="typed">Can't scan? Type this in the phone's browser:<b></b></div>
+  </div>
+  <ol aria-live="polite">
+    <li><div><b id="wifi"></b><span>Then point the phone's camera at the code and tap the link.</span></div></li>
+    <li><div><b>Follow the steps on the phone</b><span>We can see your phone. It shows which buttons to tap.</span></div></li>
+    <li><div><b>Tap Start driving</b><span>Almost there. Allow motion access if the phone asks.</span></div></li>
+  </ol>
+  <details>
+    <summary>Nothing happens when I scan</summary>
+    <ul>
+      <li>Check the phone is on the same WiFi, not on mobile data, and turn off any VPN.</li>
+      <li>Guest and public WiFi often keep devices apart. Use home WiFi or a phone hotspot.</li>
+      <li>If Windows Firewall asks about WheelBridge, choose Allow.</li>
+    </ul>
+  </details>
+</main>
+<section id="message" role="status" hidden><h1></h1><p></p></section>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const MESSAGES = {
+  connected: ['Phone connected', "Start your game. Keep VR-Steer open on the phone while you play; you can close this page.", 'good'],
+  offline: ["This laptop isn't on a network", 'Connect it to WiFi and the code appears here by itself.'],
+  starting: ['Getting ready…', 'This takes a few seconds after starting or changing WiFi.'],
+  closed: ["WheelBridge isn't running", 'Open WheelBridge from the Start menu.'],
+};
+const ORDER = ['waiting', 'found', 'opened'];
+let shownQr = '';
+function show(s) {
+  const message = MESSAGES[s.stage];
+  $('#message').hidden = !message;
+  $('#steps').hidden = !!message;
+  if (message) {
+    const [title, text, tone = ''] = message;
+    if ($('#message h1').textContent !== title) $('#message h1').textContent = title;
+    $('#message p').textContent = text;
+    $('#message').dataset.tone = tone;
+    return;
+  }
+  if (s.qr !== shownQr) { shownQr = s.qr; $('#code').innerHTML = s.qr; }   // our own SVG
+  $('#typed b').textContent = s.url.replace('http://', '');
+  const wifi = s.wifi ? `Put the phone on ${s.wifi}` : 'Put the phone on the same network';
+  if ($('#wifi').textContent !== wifi) $('#wifi').textContent = wifi;
+  const at = ORDER.indexOf(s.stage);
+  document.querySelectorAll('ol > li').forEach((li, i) => { li.className = i < at ? 'done' : i === at ? 'now' : ''; });
+}
+async function poll() {
+  try { show(await (await fetch('/state', { signal: AbortSignal.timeout(5000) })).json()); }
+  catch { show({ stage: 'closed' }); }
+  setTimeout(poll, 700);
+}
+poll();
+</script>
+</body>
+</html>

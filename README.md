@@ -47,14 +47,26 @@ When it's running you'll see a tray icon. That's it — no terminal, no configur
 [latest release](https://github.com/WIN-K-Bug/VR-Steer/releases/latest) and install it.
 You'll need to allow "install from unknown sources" the first time.
 
-*(iOS: source is included but needs a Mac and Xcode to build — see [below](#ios).)*
+**iPhone, or any phone with a browser** — nothing to install:
+
+1. Open **WheelBridge** from the Start menu (or click its tray icon). The page that appears shows a
+   QR code for the WiFi you're on now, and follows the phone's progress. Scan it with the camera.
+2. The first time, the phone's browser warns that the connection is not private, because your PC
+   made its own certificate. The page you scanned shows which buttons to tap for that browser.
+3. Lock screen rotation (**Portrait Orientation Lock** on iPhone), tap **Start driving** and allow
+   motion access. Hold the phone sideways with its top edge on your left.
+
+Changed phone or WiFi? Open WheelBridge again and scan the new code.
+
+If Windows Firewall asks about WheelBridge, allow it on **Private** networks. The number in the
+status pill is the round trip to your PC and back.
 
 ### 3. Drive
 
 1. Put the **phone and PC on the same WiFi network**.
 2. Open the app. It finds your PC automatically — the status pill turns green and says
    *Connected to YOUR-PC*.
-3. Hold the phone like a wheel and tap **Center Steering** to set your neutral position.
+3. Hold the phone like a wheel and tap **Center** to set your neutral position.
 4. In your game's controller settings, map the axes and buttons (see the table below).
 
 ---
@@ -137,6 +149,12 @@ phone hotspot — a hotspot's power-saving is aggressive and it's not built for 
 Also set the app to **Unrestricted** battery usage (Settings → Apps → VR-Steer → Battery) so
 Android doesn't throttle it.
 
+**Two phones are open at once**
+
+First come, first served. The first phone keeps the wheel until it disconnects: at once when its web
+page is closed, or after 5 seconds of silence. A second phone in the browser says so and offers the
+wheel when it is free. The Android app can't show this yet, so it says *Connected* but is ignored.
+
 **Where are the logs?**
 
 `%LOCALAPPDATA%\VR-Steer\wheelbridge.log` — or right-click the tray icon → *Open log file*. It
@@ -185,7 +203,9 @@ cd android
 Requires Android 7.0 (API 24) or newer. The app is locked to landscape.
 
 <a name="ios"></a>
-### iOS app
+### Native iOS app
+
+You don't need this to use an iPhone; the Safari version above covers that.
 
 Swift sources are in `ios/VRSteer/`, but this client has **never been compiled or tested** — it
 was written without a Mac available. Treat it as a starting point rather than a working app.
@@ -245,6 +265,7 @@ The details, and why each of those exists, are in
 | Path | What's in it |
 |---|---|
 | `pc/` | The receiver — Bonjour advertising, UDP listener, vJoy feed, tray app |
+| `pc/web_bridge.py`, `pc/web/` | The iPhone web app, and the WebRTC link that feeds it into the receiver |
 | `android/` | Android client (Kotlin + Jetpack Compose) |
 | `ios/` | iOS client (SwiftUI, unbuilt) |
 | `installer/` | Inno Setup script for the one-click installer |
@@ -258,7 +279,7 @@ The details, and why each of those exists, are in
 - **Windows** PC (the receiver and vJoy are Windows-only)
 - **vJoy** driver — bundled with the installer, or
   [download separately](https://sourceforge.net/projects/vjoystick/)
-- **Android 7.0+** phone with a gyroscope, on the same WiFi as the PC
+- **Android 7.0+** phone with a gyroscope, or an **iPhone**, on the same WiFi as the PC
 - Python 3.10+ and Android Studio, *only* if building from source
 
 ---

@@ -260,7 +260,7 @@ internal fun ShifterButton(
             Text(
                 text = label,
                 color = if (pressed) Color.White else ShifterInk,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.2.sp,
             )

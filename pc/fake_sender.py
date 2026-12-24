@@ -1,5 +1,5 @@
 """
-Stand-in for the iPhone, for testing the Phase 2 vJoy pipeline without a Mac.
+Stand-in for the phone, for testing the vJoy pipeline without one.
 
 Discovers receiver.py over Bonjour exactly the way the app does (browsing for
 _wheelbridge._udp rather than hardcoding an address), then streams the same
@@ -183,13 +183,13 @@ def main() -> int:
         # -- 5 -------------------------------------------------------------
         stage(5, "Failsafe: hold full-right + both pedals, then go silent",
               "held at full right with both pedals down, then after ~0.5s of "
-              "silence all three axes snap back to neutral")
+              "silence all three axes ease back to neutral")
         # Park somewhere obviously non-neutral first, otherwise the recentre
         # is invisible -- the axis would already be at centre.
         sender.hold(1.5, 1.0, 1.0, 1.0)
 
         print(f"\n    ... sending nothing for {SILENCE_SECONDS:.0f}s "
-              f"(receiver should print '-- signal lost, recentered --')")
+              f"(receiver should print '-- signal lost, easing to neutral --')")
         time.sleep(SILENCE_SECONDS)
 
         print("    ... resuming, receiver should print '-- signal back --'")

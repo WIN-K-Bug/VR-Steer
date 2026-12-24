@@ -1,13 +1,13 @@
 """
-Phase 2 PC receiver for the phone-as-steering-wheel bridge.
+PC receiver for the phone-as-steering-wheel bridge.
 
-Advertises a Bonjour/mDNS service (_wheelbridge._udp) so the iOS app can find
+Advertises a Bonjour/mDNS service (_wheelbridge._udp) so the phone app can find
 this PC automatically, listens on a UDP socket, and feeds every packet into
-vJoy Device 1 -- steering to the X axis, accel/brake to buttons 1 and 2.
+vJoy Device 1 -- steering to the X axis, accel and brake to Y and Z, shifters
+to buttons 1 and 2, extra buttons to 3-8. Also serves the iPhone web app
+(web_bridge.py), whose packets arrive on the same socket.
 
-The Phase 1 live console printout is kept alongside, for debugging.
-
-No Assetto Corsa calibration yet -- that is Phase 3.
+Run directly it prints live values, for debugging.
 
     pip install -r requirements.txt
     python receiver.py
@@ -16,6 +16,7 @@ No Assetto Corsa calibration yet -- that is Phase 3.
 import json
 import socket
 import sys
+import threading
 import time
 
 from zeroconf import ServiceInfo, Zeroconf
@@ -59,6 +60,10 @@ RAMP_TICK = 0.02
 # late or reordered and is dropped -- unless it is this far back, which means
 # the phone restarted its counter rather than the network reordering.
 SEQ_RESET_GAP = 1000
+# Largest possible UDP payload. Our packets are ~100 bytes, but Windows raises
+# from recvfrom() if a datagram is bigger than the buffer, so a smaller value
+# would let one oversized packet end the receive loop.
+MAX_DATAGRAM = 65535
 RECV_TIMEOUT = 0.1                    # how often the loop wakes to check that
 
 # Startup timing. At Windows login the network adapters, the mDNS stack and the
@@ -68,6 +73,18 @@ STARTUP_DELAY = 5.0                   # grace period before the first attempt
 STARTUP_RETRY_INTERVAL = 3.0          # between attempts inside the window
 STARTUP_RETRY_WINDOW = 60.0           # after this, slow down but never give up
 SLOW_RETRY_INTERVAL = 30.0
+
+# First come, first served: whoever is driving keeps the wheel until they have
+# been silent this long. Longer than SIGNAL_TIMEOUT on purpose -- the car goes
+# neutral quickly on a WiFi blip, but the blip must not cost the driver the
+# wheel. Closing the web page gives it up at once.
+SEAT_HOLD_SECONDS = 5.0
+
+# How often to check whether this PC's address has changed.
+NETWORK_CHECK_INTERVAL = 5.0
+# At most one malformed-packet message per this many seconds. A broken or
+# hostile sender at 100Hz would otherwise fill the log.
+BAD_PACKET_LOG_INTERVAL = 5.0
 
 
 # pyvjoy's _sdk module calls sys.exit() at import time if it cannot load
@@ -501,6 +518,12 @@ class ConsoleObserver:
             print("     Carrying on in print-only mode so you can still test the phone.")
         print(f"  waiting for the phone... (Ctrl+C to stop)\n")
 
+    def on_web(self, url, message):
+        print(f"\n{message}")
+
+    def on_phone(self, stage, phone):
+        """A phone opening the web app got this far: see connect_page.Progress."""
+
     def on_error(self, message):
         print(message)
 
@@ -520,6 +543,9 @@ class ConsoleObserver:
 
     def on_vjoy_recovered(self, attempt, description):
         print(f"\nvJoy reconnected after {attempt} attempt(s): {description}")
+
+    def on_network(self, message):
+        print(f"\n{message}")
 
     def on_peer(self, addr):
         print(f"\n-- phone connected from {addr[0]}:{addr[1]} --")
@@ -675,6 +701,110 @@ def open_with_retries(observer, stop_event=None):
     return None
 
 
+class Seat:
+    """Who has the wheel. One phone at a time, first come, first served.
+
+    Shared by the receive loop and the web app's threads. A phone is known by
+    its IP address, or for the web app, whose packets all arrive from this PC,
+    by the id its page sent (see `aliases`).
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._holder = None
+        self._last = 0.0
+        self.aliases = {}               # (ip, port) of a web socket -> its key
+
+    def key_for(self, addr):
+        return self.aliases.get(addr, addr[0])
+
+    def _free_for(self, key):
+        return (self._holder in (None, key)
+                or time.monotonic() - self._last > SEAT_HOLD_SECONDS)
+
+    def free_for(self, key) -> bool:
+        with self._lock:
+            return self._free_for(key)
+
+    def claim(self, key) -> bool:
+        """Take or keep the wheel. False if someone else has it."""
+        with self._lock:
+            if not self._free_for(key):
+                return False
+            self._holder, self._last = key, time.monotonic()
+            return True
+
+    def release(self, key) -> None:
+        with self._lock:
+            if self._holder == key:
+                self._holder = None
+
+
+def start_web_bridge(ip, pc_name, observer, seat):
+    """Serve the iPhone web app. Optional: without it, or without the
+    packages it needs, the UDP receiver carries on exactly as before."""
+    try:
+        import web_bridge
+        bridge = web_bridge.WebBridge(ip, pc_name, UDP_PORT, observer.on_web, seat,
+                                      log=observer.on_network,
+                                      progress=observer.on_phone)
+        bridge.start()
+        return bridge
+    except Exception as exc:
+        observer.on_web(None, f"iPhone web app unavailable: {exc!r}")
+        return None
+
+
+class Presence:
+    """Everything tied to this PC's address: the Bonjour record and the web
+    app. Watches the address and moves both when it changes.
+
+    The receiver starts at login, often before WiFi is up, and laptops change
+    networks. Publishing the address once meant advertising 127.0.0.1, or a
+    dead address, until the next restart. Runs on its own thread because
+    registering with Bonjour takes long enough to be felt while driving.
+    """
+
+    def __init__(self, zc, info, ip, pc_name, observer, seat):
+        self.zc, self.info, self.ip = zc, info, ip
+        self.pc_name = pc_name
+        self.observer = observer
+        self.seat = seat
+        self.bridge = start_web_bridge(ip, pc_name, observer, seat)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+        self._thread.start()
+
+    def _watch(self):
+        while not self._stop.wait(NETWORK_CHECK_INTERVAL):
+            ip = local_ip()
+            if ip == self.ip or ip == "127.0.0.1":
+                continue
+            self._withdraw()
+            try:
+                self.zc = Zeroconf()
+                self.info = advertise(self.zc, ip, self.pc_name)
+            except Exception as exc:
+                self.ip = None              # not published: try again shortly
+                self.observer.on_network(f"could not advertise on {ip}: {exc!r}")
+                continue
+            self.ip = ip
+            self.observer.on_network(f"network changed, now reachable at {ip}")
+            self.bridge = start_web_bridge(ip, self.pc_name, self.observer, self.seat)
+
+    def _withdraw(self):
+        bridge, self.bridge = self.bridge, None
+        if bridge is not None:
+            bridge.stop()
+        zc, info, self.zc, self.info = self.zc, self.info, None, None
+        _close_quietly(zc=zc, info=info)
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=10)
+        self._withdraw()
+
+
 def main(observer=None, stop_event=None) -> int:
     """Run the receiver. Behaviour is identical however it is called; only
     where the output goes changes."""
@@ -688,8 +818,12 @@ def main(observer=None, stop_event=None) -> int:
     sock, zc, info, feed, ip, pc_name = endpoints
 
     observer.on_start(pc_name, ip, UDP_PORT, feed)
+    seat = Seat()
+    presence = Presence(zc, info, ip, pc_name, observer, seat)
 
     peer = None
+    ignored = None
+    last_bad_log = None
     packets = 0
     stale = 0
     last_seq = None
@@ -699,6 +833,13 @@ def main(observer=None, stop_event=None) -> int:
     last_packet = None
     signal_lost = False
 
+    def bad_packet(message):
+        nonlocal last_bad_log
+        now = time.monotonic()
+        if last_bad_log is None or now - last_bad_log >= BAD_PACKET_LOG_INTERVAL:
+            last_bad_log = now
+            observer.on_bad_packet(message)
+
     try:
         while stop_event is None or not stop_event.is_set():
             # Retries a lost vJoy device when one is due, finishes shifter
@@ -706,36 +847,56 @@ def main(observer=None, stop_event=None) -> int:
             # including the idle ones, so none of that waits for a packet.
             feed.tick()
 
+            # If the driver has gone quiet for longer than the failsafe window,
+            # ease the output back to neutral. Checked on every pass, not only
+            # when nothing arrives: packets that get dropped below (malformed,
+            # stale, from another phone) must not hold the failsafe off.
+            if (
+                last_packet is not None
+                and not signal_lost
+                and time.monotonic() - last_packet > SIGNAL_TIMEOUT
+            ):
+                feed.fade_to_neutral()
+                signal_lost = True
+                hz = 0.0
+                # The phone may come back with a fresh counter (app restarted);
+                # do not hold it to the old one.
+                last_seq = None
+                observer.on_signal_lost()
+
             try:
                 sock.settimeout(RAMP_TICK if feed.ramping else RECV_TIMEOUT)
-                data, addr = sock.recvfrom(2048)
+                data, addr = sock.recvfrom(MAX_DATAGRAM)
             except socket.timeout:
-                # No packet this tick. If the phone has gone quiet for longer
-                # than the failsafe window, ease the output back to neutral.
-                if (
-                    last_packet is not None
-                    and not signal_lost
-                    and time.monotonic() - last_packet > SIGNAL_TIMEOUT
-                ):
-                    feed.fade_to_neutral()
-                    signal_lost = True
-                    hz = 0.0
-                    # The phone may come back with a fresh counter (app
-                    # restarted); do not hold it to the old one.
-                    last_seq = None
-                    observer.on_signal_lost()
+                continue
+
+            # One driver at a time. Obeying whichever packet came last makes
+            # the car flick between two phones a hundred times a second.
+            driver = seat.key_for(addr)
+            if not seat.free_for(driver):
+                if ignored != driver:
+                    ignored = driver
+                    observer.on_network(
+                        f"ignoring a second phone ({driver}): "
+                        "another one is driving")
+                continue
+
+            try:
+                msg = json.loads(data.decode("utf-8"))
+                if not isinstance(msg, dict):
+                    raise ValueError("not a JSON object")
+            except (ValueError, RecursionError):
+                # ValueError covers bad UTF-8 and bad JSON; RecursionError is
+                # absurdly nested JSON. Anything on the network can send to
+                # this port, so no packet may be able to end the loop.
+                bad_packet(f"[skipped unparseable packet: {data[:60]!r}]")
                 continue
 
             if peer != addr:
                 peer = addr
+                ignored = None
                 last_seq = None
                 observer.on_peer(addr)
-
-            try:
-                msg = json.loads(data.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                observer.on_bad_packet(f"[skipped unparseable packet: {data[:60]!r}]")
-                continue
 
             # Late or reordered packet? A stale steering sample applied after
             # a fresh one is a visible twitch, so it is dropped rather than
@@ -744,7 +905,7 @@ def main(observer=None, stop_event=None) -> int:
             if seq is not None:
                 try:
                     seq = int(seq)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     seq = None
             if seq is not None:
                 if is_stale(seq, last_seq):
@@ -759,12 +920,16 @@ def main(observer=None, stop_event=None) -> int:
                 accel = max(0.0, min(1.0, float(msg.get("accel", 0.0))))
                 brake = max(0.0, min(1.0, float(msg.get("brake", 0.0))))
                 buttons = int(msg.get("buttons", 0)) & EXTRA_BUTTON_MASK
-            except (TypeError, ValueError):
-                observer.on_bad_packet(
+            except (TypeError, ValueError, OverflowError):
+                # OverflowError: json accepts Infinity, int() does not.
+                bad_packet(
                     "[skipped packet with bad control value: steering={!r} "
                     "accel={!r} brake={!r} buttons={!r}]".format(
                         msg.get("steering"), msg.get("accel"), msg.get("brake"),
                         msg.get("buttons")))
+                continue
+            # Only a real control packet takes or keeps the wheel.
+            if not seat.claim(driver):
                 continue
             gear_up = bool(msg.get("gear_up", False))
             gear_down = bool(msg.get("gear_down", False))
@@ -794,8 +959,7 @@ def main(observer=None, stop_event=None) -> int:
         observer.on_stop()
     finally:
         feed.close()
-        zc.unregister_service(info)
-        zc.close()
+        presence.close()
         sock.close()
 
     return 0

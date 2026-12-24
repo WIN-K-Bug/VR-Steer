@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VR-Steer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101720">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme:dark;
+  --cyan:#22d3ee; --cyan-soft:#67e8f9; --green:#22c55e; --green-soft:#86efac;
+  --red:#ef4444; --red-soft:#fca5a5; --amber:#eab308;
+  --text:#dceaf2; --dim:#9fb0bd; --ink:#c3d1dc;
+  --base:#161d26; --pressed:#2a394b; --line:rgba(255,255,255,.12);
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+  --st:env(safe-area-inset-top,0px); --sr:env(safe-area-inset-right,0px);
+  --sb:env(safe-area-inset-bottom,0px); --sl:env(safe-area-inset-left,0px);
+}
+* { box-sizing:border-box; margin:0; min-width:0; -webkit-user-select:none; user-select:none;
+    -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+[hidden] { display:none !important; }
+html, body { position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; background:#06090c;
+  color:var(--text); font:15px/1.4 system-ui,-apple-system,sans-serif; }
+button { font:inherit; color:var(--ink); background:var(--base); border:1px solid var(--line); cursor:pointer; }
+:focus-visible { outline:2px solid var(--cyan-soft); outline-offset:2px; }
+
+/* The driving UI is fixed to the phone's body, not to the screen: see layout(). */
+#app { position:absolute; left:50%; top:50%; touch-action:none; background:linear-gradient(#101720,#06090c);
+  padding:calc(10px + var(--t)) calc(12px + var(--r)) calc(10px + var(--b)) calc(12px + var(--l)); }
+#app * { touch-action:none; }
+#app[data-rot="0"]   { --t:var(--st); --r:var(--sr); --b:var(--sb); --l:var(--sl); }
+#app[data-rot="90"]  { --t:var(--sr); --r:var(--sb); --b:var(--sl); --l:var(--st); }
+#app[data-rot="180"] { --t:var(--sb); --r:var(--sl); --b:var(--st); --l:var(--sr); }
+#app[data-rot="270"] { --t:var(--sl); --r:var(--st); --b:var(--sr); --l:var(--sb); }
+
+#drive { display:flex; gap:14px; height:100%; }
+.side { width:24%; max-width:176px; display:flex; flex-direction:column; gap:10px; transition:opacity .2s; }
+#drive:not(.live) .side { opacity:.5; }
+.mid { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:8px; }
+
+.held { font-weight:700; transition:background .08s; }
+.held.on { color:#fff; background:var(--pressed); border-color:rgba(255,255,255,.4); }
+.shift { flex:none; height:58px; border-radius:18px; font-size:14px; display:flex; align-items:center; justify-content:center; gap:8px; }
+.shift::before { content:""; width:9px; height:9px; border:solid currentColor; border-width:3px 0 0 3px; transform:translateY(2px) rotate(45deg); }
+.shift[data-gear=down]::before { transform:translateY(-2px) rotate(225deg); }
+
+.pedal { position:relative; flex:1; border-radius:24px; overflow:hidden; background:#0d1218; border:1px solid var(--line); cursor:ns-resize; }
+.fill { position:absolute; inset:0; transform:scaleY(0); transform-origin:bottom;
+  background:linear-gradient(var(--tint),color-mix(in srgb,var(--tint) 45%,#06090c)); }
+.edge { position:absolute; inset:0; border-top:3px solid var(--soft); transform:translateY(100%); }
+.pedal::after { content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.2)) center 25%/22px 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.34),rgba(255,255,255,.34)) center/44px 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.2)) center 75%/22px 1px no-repeat; }
+.pedal b { position:absolute; left:0; right:0; text-align:center; pointer-events:none; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+.pct { top:10px; font:700 30px/1.1 var(--mono); }
+.name { bottom:12px; font-size:17px; }
+
+.pill { flex:none; display:flex; align-items:center; gap:8px; max-width:100%; border-radius:99px; padding:5px 14px 5px 11px; font-size:13px; font-weight:600;
+  --c:var(--amber); border:1px solid color-mix(in srgb,var(--c) 40%,transparent); background:color-mix(in srgb,var(--c) 12%,transparent);
+  font-variant-numeric:tabular-nums; }
+.pill span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pill i { flex:none; width:9px; height:9px; border-radius:50%; background:var(--c); }
+.pill[data-tone=live] { --c:var(--green); }
+.pill[data-tone=lost] { --c:var(--red); }
+.pill[data-tone=wait] i { animation:breathe 1.2s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity:.3; } }
+
+/* Gives up its space first on short screens; the buttons never shrink. */
+.gauge { flex:0 1 124px; min-height:52px; width:100%; max-width:300px; }
+.gauge svg { display:block; width:100%; height:100%; }
+.arc { fill:none; stroke-width:9; stroke-linecap:round; stroke:rgba(255,255,255,.1); }
+#band { stroke:var(--cyan); stroke-linecap:butt; }
+#num { font:700 38px var(--mono); fill:var(--text); text-anchor:middle; }
+#deg { font:600 13px system-ui,sans-serif; fill:var(--dim); text-anchor:middle; }
+
+.grid { flex:none; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; width:100%; }
+.grid .held { height:46px; border-radius:14px; padding:0 2px; font-size:13px; line-height:1.2; white-space:nowrap; }
+.grid .held.on { background:rgba(34,211,238,.28); border-color:var(--cyan); }
+.grid small { display:block; font-size:11px; font-weight:500; color:var(--dim); }
+.row { flex:none; display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+.act { border-radius:99px; padding:0 20px; height:44px; font-size:14px; font-weight:600; }
+.act.main { color:var(--cyan-soft); background:rgba(34,211,238,.12); border-color:rgba(34,211,238,.45); }
+.act:disabled { opacity:.45; cursor:default; }
+.act:active { background:var(--pressed); }
+
+.sheet { position:absolute; inset:0; background:linear-gradient(#101720,#0a0f14); display:flex; flex-direction:column;
+  padding:calc(12px + var(--t)) calc(22px + var(--r)) calc(12px + var(--b)) calc(22px + var(--l)); }
+#settings { gap:6px; justify-content:space-between; }
+.top { display:flex; align-items:center; gap:10px; }
+.top h2 { flex:1; font-size:19px; }
+.track { position:relative; height:16px; }
+.track::before { content:""; position:absolute; inset:5px 0; border-radius:3px; background:rgba(255,255,255,.12); }
+.track::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:2px; margin-left:-1px; background:rgba(255,255,255,.4); }
+.slide { position:absolute; inset:0 8px; }
+.slide::after { content:""; position:absolute; left:-8px; width:16px; height:16px; border-radius:50%; background:var(--cyan); }
+.opt { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 52px; align-items:center; gap:16px; }
+.opt strong { display:block; font-size:14px; font-weight:600; }
+.opt small { display:block; font-size:12px; line-height:1.25; color:var(--dim); }
+.opt output { text-align:right; font:700 15px var(--mono); color:var(--cyan-soft); }
+.slider { position:relative; height:46px; cursor:ew-resize; }
+.slider::before { content:""; position:absolute; left:0; right:0; top:20px; height:6px; border-radius:3px;
+  background:linear-gradient(90deg,var(--cyan) var(--at,0%),rgba(255,255,255,.16) 0); }
+.slider .slide { inset:0 13px; }
+.slider .slide::after { width:26px; height:26px; top:10px; left:-13px; box-shadow:0 1px 4px rgba(0,0,0,.5); }
+
+#taken, #lost { align-items:center; justify-content:center; gap:16px; text-align:center; }
+
+/* Read while the phone is still upright in the hand, so it follows the screen. */
+#start { position:fixed; inset:0; overflow:auto; background:linear-gradient(#101720,#06090c); display:grid; place-content:safe center;
+  justify-items:center; gap:22px 48px; padding:calc(20px + var(--st)) calc(24px + var(--sr)) calc(20px + var(--sb)) calc(24px + var(--sl)); }
+#start > div { max-width:350px; width:100%; }
+#start h1 { font-size:32px; line-height:1.05; letter-spacing:-.02em; margin-bottom:14px; }
+#start svg { display:block; width:min(300px,72vw); }
+#phone { transform-box:fill-box; transform-origin:center; animation:turn 3.6s ease-in-out infinite alternate; }
+@keyframes turn { from { transform:rotate(-17deg); } to { transform:rotate(17deg); } }
+#start ol { padding:0 0 0 1.4em; display:grid; gap:8px; color:var(--dim); }
+#start ol b { color:var(--text); font-weight:600; }
+#start li::marker { color:var(--cyan-soft); font-weight:700; }
+#go { width:100%; height:54px; margin-top:20px; border-radius:99px; font-size:17px; font-weight:700; color:#04222a; background:var(--cyan); border:0; }
+#go:active { background:var(--cyan-soft); }
+#start .real { display:grid; place-items:center; height:54px; margin-top:20px; border-radius:99px; font-size:17px; font-weight:700;
+  color:#04222a; background:var(--cyan); text-decoration:none; }
+#start .second { margin-top:10px; color:var(--ink); background:var(--base); border:1px solid var(--line); }
+#start p { margin-top:14px; text-align:center; color:var(--dim); }
+#start p a { color:var(--cyan-soft); }
+#error { margin-top:12px; color:var(--red-soft); }
+#error:empty { display:none; }
+@media (min-aspect-ratio:5/4) { #start { grid-template-columns:auto minmax(0,350px); align-items:center; } #start svg { width:min(300px,38vw); } }
+@media (prefers-reduced-motion:reduce) { #phone, .pill i { animation:none !important; } }
+</style>
+</head>
+<body>
+<div id="app" data-rot="0">
+  <div id="drive">
+    <div class="side" style="--tint:var(--red);--soft:var(--red-soft)">
+      <button class="held shift" data-gear="down">Gear down</button>
+      <div class="pedal" data-pedal="brake" role="slider" aria-label="Brake" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div><div class="edge"></div><b class="pct">0</b><b class="name">Brake</b></div>
+    </div>
+    <div class="mid">
+      <div class="pill" id="pill" data-tone="wait" role="status"><i></i><span id="status">Not connected</span></div>
+      <div class="gauge" id="gauge"><svg viewBox="0 0 240 112" aria-hidden="true">
+        <path class="arc" d="M28.2 69.2A104 104 0 0 1 211.8 69.2"/>
+        <path class="arc" id="band" pathLength="200" d="M28.2 69.2A104 104 0 0 1 211.8 69.2"/>
+        <path d="M120 6V24" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+        <g id="needle"><circle cx="120" cy="14" r="9" fill="#22d3ee" stroke="#06090c" stroke-width="3"/></g>
+        <text id="num" x="120" y="76">+0.00</text><text id="deg" x="120" y="100">Straight</text>
+      </svg></div>
+      <div class="grid" id="extras"></div>
+      <div class="row"><button class="act main" id="center">Center</button><button class="act" id="open">Settings</button></div>
+    </div>
+    <div class="side" style="--tint:var(--green);--soft:var(--green-soft)">
+      <button class="held shift" data-gear="up">Gear up</button>
+      <div class="pedal" data-pedal="accel" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div><div class="edge"></div><b class="pct">0</b><b class="name">Throttle</b></div>
+    </div>
+  </div>
+
+  <div id="settings" class="sheet" hidden>
+    <div class="top"><h2>Steering feel</h2>
+      <button class="act" id="invert" aria-pressed="false"></button><button class="act" id="reset">Reset</button><button class="act main" id="close">Done</button></div>
+    <div class="track" aria-hidden="true"><div class="slide" id="preview"></div></div>
+    <div id="options"></div>
+  </div>
+
+  <div id="taken" class="sheet" hidden>
+    <h2 id="takenTitle">Another phone is driving</h2>
+    <p id="takenText"></p>
+    <button class="act main" id="retake">Drive with this phone</button>
+  </div>
+
+  <div id="lost" class="sheet" role="alert" hidden>
+    <h2>Can't find the laptop</h2>
+    <p><b>Changed WiFi?</b> Put both on the same one, then scan the new code:<br>open WheelBridge from the laptop's Start menu.</p>
+    <p>Still trying. This closes by itself when it's back.</p>
+  </div>
+</div>
+
+<div id="start">
+  <svg viewBox="0 0 300 190" aria-hidden="true">
+    <path d="M52 62A112 112 0 0 1 248 62" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 11"/>
+    <path d="M66 58 50 66 47 48M234 58l16 8 3-18" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="phone">
+      <rect x="52" y="62" width="196" height="98" rx="17" fill="#2b3948"/><rect x="56" y="66" width="188" height="90" rx="13" fill="#0a0f14"/>
+      <rect x="64" y="74" width="38" height="16" rx="6" fill="#2a394b"/><rect x="198" y="74" width="38" height="16" rx="6" fill="#2a394b"/>
+      <rect x="64" y="95" width="38" height="53" rx="8" fill="#1a232d"/><rect x="198" y="95" width="38" height="53" rx="8" fill="#1a232d"/>
+      <path d="M64 134h38v6a8 8 0 0 1-8 8H72a8 8 0 0 1-8-8z" fill="#ef4444"/><path d="M198 112h38v28a8 8 0 0 1-8 8h-22a8 8 0 0 1-8-8z" fill="#22c55e"/>
+      <path d="M122 104a40 40 0 0 1 56 0" fill="none" stroke="#22d3ee" stroke-width="5" stroke-linecap="round"/>
+      <path d="M116 120h16M142 120h16M168 120h16M116 134h16M142 134h16M168 134h16" stroke="#2a394b" stroke-width="8" stroke-linecap="round"/>
+    </g>
+  </svg>
+  <div>
+    <h1>VR-Steer</h1>
+    <ol id="steps">
+      <li><b>Lock screen rotation,</b> so it can't flip mid-corner. On iPhone it's Portrait Orientation Lock in Control Center.</li>
+      <li><b>Turn the phone sideways</b> with its top on your left, and hold it like a wheel.</li>
+      <li><b>Tap Center</b> once you're comfortable. That becomes straight ahead.</li>
+    </ol>
+    <button id="go">Start driving</button>
+    <div id="error" role="alert"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+// A copy published as a preview has no PC behind it. It carries data-demo on
+// <html>; the page the receiver serves never does.
+const DEMO = 'demo' in document.documentElement.dataset;
+// Tells the PC which phone this is, so a reload keeps its place at the wheel.
+const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+let myId = makeId();
+try { myId = sessionStorage.getItem('vrsteer-id') || myId; sessionStorage.setItem('vrsteer-id', myId); } catch { /* private mode */ }
+
+/* ---------------------------------------------------------- orientation --
+ * Steering past 45 degrees or so makes iOS rotate the page, and a web page is
+ * not allowed to prevent it. So the UI is pinned to the phone's body instead:
+ * always drawn with the top of the phone on the driver's left, whatever the
+ * screen thinks is up. A rotation mid-corner then moves nothing, and the
+ * steering sign never depends on it. */
+let rot = 0;
+function layout() {
+  const touch = matchMedia('(pointer:coarse)').matches;
+  const angle = window.orientation ?? (touch ? screen.orientation?.angle ?? 90 : 90);
+  rot = ((90 - angle) % 360 + 360) % 360;
+  const sideways = rot % 180 !== 0, app = $('#app');
+  const width = sideways ? innerHeight : innerWidth, height = sideways ? innerWidth : innerHeight;
+  app.dataset.rot = rot;
+  app.style.width = width + 'px';
+  app.style.height = (DEMO ? Math.min(height, width * .62) : height) + 'px';
+  app.style.transform = `translate(-50%,-50%) rotate(${rot}deg)`;
+}
+addEventListener('resize', layout);
+addEventListener('orientationchange', layout);
+layout();
+
+/** Where a touch is within an element, 0..1 along the UI's own up and right. */
+function within(e, el) {
+  const r = el.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const [up, right] = { 0: [1 - y, x], 90: [x, y], 180: [y, 1 - x], 270: [1 - x, 1 - y] }[rot];
+  return { up: clamp(up, 0, 1), right: clamp(right, 0, 1) };
+}
+
+/* ------------------------------------------------------------- settings -- */
+const OPTIONS = [   // same ranges and defaults as the Android app
+  ['lock', 'Full lock', 20, 90, 45, 1, v => Math.round(v) + '°', 'Tilt for full steering. Lower is twitchier.'],
+  ['deadzone', 'Deadzone', 0, .15, 0, .01, v => Math.round(v * 100) + '%', 'Ignores small movement near center.'],
+  ['curve', 'Response curve', 1, 2.5, 1, .05, v => v.toFixed(2), 'Higher is gentler near center.'],
+  ['smoothing', 'Smoothing', 0, .9, 0, .05, v => Math.round(v * 100) + '%', 'Calms shaky hands, but adds delay.'],
+];
+const defaults = () => ({ invert: false, ...Object.fromEntries(OPTIONS.map(o => [o[0], o[4]])) });
+const settings = defaults();
+try {
+  const saved = JSON.parse(localStorage.getItem('vrsteer')) || {};
+  for (const [key, , lo, hi] of OPTIONS)
+    if (Number.isFinite(saved[key])) settings[key] = clamp(saved[key], lo, hi);
+  settings.invert = saved.invert === true;
+} catch { /* nothing usable saved */ }
+function save() { try { localStorage.setItem('vrsteer', JSON.stringify(settings)); } catch { /* private mode */ } }
+
+/* ------------------------------------------------------------- controls -- */
+const state = { steering: 0, accel: 0, brake: 0, up: false, down: false, buttons: 0 };
+let angle = 0, zero = 0, seq = 0, lastSent = 0, channel = null;
+
+/** Sends straight away, from inside the sensor or touch event. A fixed-rate
+ *  send timer would add up to a full tick of delay to every input. */
+function send() {
+  // A backlog means the link is stalled; adding to it only makes the PC
+  // replay old steering. keepAlive() sends the current state soon enough.
+  if (channel?.readyState !== 'open' || channel.bufferedAmount > 1500) return;
+  lastSent = performance.now();
+  channel.send(`{"steering":${state.steering.toFixed(4)},"accel":${state.accel.toFixed(3)},"brake":${state.brake.toFixed(3)},` +
+    `"gear_up":${state.up},"gear_down":${state.down},"seq":${++seq},"buttons":${state.buttons}}`);
+}
+function changed() { send(); draw(); }
+setInterval(function keepAlive() { if (performance.now() - lastSent > 40) send(); }, 25);
+
+/** The tilt from center in degrees, folded so that crossing the sensor's
+ *  wrap point cannot swing the wheel to the opposite lock. */
+const offset = () => ((angle - zero + 540) % 360 + 360) % 360 - 180;
+function shape(delta) {   // identical to MotionReader.shape on Android
+  let x = clamp(delta / settings.lock, -1, 1);
+  if (settings.invert) x = -x;
+  const dz = settings.deadzone, mag = Math.abs(x);
+  return mag <= dz ? 0 : Math.sign(x) * ((mag - dz) / (1 - dz)) ** settings.curve;
+}
+function steer(degrees) {
+  angle = degrees;
+  state.steering += (1 - settings.smoothing) * (shape(offset()) - state.steering);
+  changed();
+}
+let sensorSeen = false;
+function onTilt(e) {
+  if (e.beta === null) return;
+  if (!sensorSeen) { sensorSeen = true; showStatus(); }
+  // How far the phone's long edge is above horizontal, which is the wheel
+  // angle however far back the phone is leaned. Going through sin/asin folds
+  // beta's +-180 range so it cannot jump.
+  steer(Math.asin(Math.sin(e.beta * Math.PI / 180)) * 180 / Math.PI);
+}
+
+/** Press-and-hold tracking of one finger, so the other thumb never releases it. */
+const releases = [];   // lets go of each control; see visibilitychange
+function hold(el, down, move, up) {
+  let finger = null;
+  const release = () => { if (finger !== null) { finger = null; up(); } };
+  releases.push(release);
+  // Stops iOS text selection and the magnifier on a long press.
+  el.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  el.addEventListener('pointerdown', e => {
+    if (finger !== null) return;
+    finger = e.pointerId;
+    try { el.setPointerCapture(finger); } catch { /* already lifted */ }
+    down(e);
+  });
+  el.addEventListener('pointermove', e => { if (e.pointerId === finger) move(e); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    el.addEventListener(type, e => { if (e.pointerId === finger) release(); });
+}
+const none = () => {};
+/** A one-shot button. Acts on release, so the finger cannot land on whatever
+ *  appears underneath; also works from a keyboard or VoiceOver. */
+function tap(el, act) {
+  let armed = false;
+  el.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  el.addEventListener('pointerdown', () => { armed = true; });
+  el.addEventListener('pointercancel', () => { armed = false; });
+  el.addEventListener('pointerup', () => { if (armed) { armed = false; act(); } });
+  el.addEventListener('click', e => { if (e.detail === 0) act(); });
+}
+const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* not on iOS */ } };
+function button(el, ms, set) {
+  hold(el, () => { set(true); el.classList.add('on'); changed(); buzz(ms); }, none,
+    () => { set(false); el.classList.remove('on'); changed(); });
+}
+$$('[data-gear]').forEach(el => button(el, 18, on => { state[el.dataset.gear] = on; }));
+['Handbrake', 'Pit limit', 'DRS', 'KERS', 'Lights', 'Look back'].forEach((label, i) => {
+  const el = document.createElement('button');
+  el.className = 'held';
+  el.innerHTML = `${label}<small>Button ${i + 3}</small>`;
+  $('#extras').append(el);
+  button(el, 8, on => { state.buttons = on ? state.buttons | 1 << i : state.buttons & ~(1 << i); });
+});
+$$('[data-pedal]').forEach(el => {
+  const set = e => { state[el.dataset.pedal] = within(e, el).up; changed(); };
+  hold(el, set, set, () => { state[el.dataset.pedal] = 0; changed(); });
+});
+tap($('#center'), () => { zero = angle; state.steering = 0; changed(); flash('Centered'); buzz(8); });
+
+/* -------------------------------------------------------- settings page -- */
+const refreshers = OPTIONS.map(([key, label, lo, hi, , step, format, hint]) => {
+  const row = document.createElement('div');
+  row.className = 'opt';
+  row.innerHTML = `<div><strong>${label}</strong><small>${hint}</small></div>
+    <div class="slider" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="${lo}" aria-valuemax="${hi}"><div class="slide"></div></div><output></output>`;
+  $('#options').append(row);
+  const slider = row.querySelector('.slider');
+  const show = () => {
+    const at = (settings[key] - lo) / (hi - lo) * 100;
+    slider.style.setProperty('--at', at + '%');
+    row.querySelector('.slide').style.transform = `translateX(${at}%)`;
+    row.querySelector('output').textContent = format(settings[key]);
+    slider.setAttribute('aria-valuenow', settings[key]);
+    slider.setAttribute('aria-valuetext', format(settings[key]));
+  };
+  const change = v => { settings[key] = clamp(Math.round(v / step) * step, lo, hi); show(); save(); };
+  const drag = e => change(lo + within(e, slider).right * (hi - lo));
+  hold(slider, drag, drag, none);
+  slider.addEventListener('keydown', e => {
+    const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (by) { e.preventDefault(); e.stopPropagation(); change(settings[key] + by * step); }
+  });
+  return show;
+});
+function showSettings() {
+  refreshers.forEach(show => show());
+  $('#invert').textContent = settings.invert ? 'Inverted' : 'Invert';
+  $('#invert').setAttribute('aria-pressed', settings.invert);
+  $('#invert').classList.toggle('main', settings.invert);
+}
+tap($('#invert'), () => { settings.invert = !settings.invert; save(); showSettings(); });
+tap($('#reset'), () => { Object.assign(settings, defaults()); save(); showSettings(); });
+tap($('#open'), () => { releases.forEach(release => release()); showSettings(); $('#settings').hidden = false; });
+tap($('#close'), () => { $('#settings').hidden = true; });
+
+/* -------------------------------------------------------------- drawing --
+ * At most once per frame, and always after the packet has gone. */
+const pedals = $$('[data-pedal]').map(el => ({
+  el, key: el.dataset.pedal, fill: el.querySelector('.fill'), edge: el.querySelector('.edge'), pct: el.querySelector('.pct') }));
+const ui = { num: $('#num'), deg: $('#deg'), band: $('#band'), needle: $('#needle'), preview: $('#preview') };
+let drawPending = false;
+function draw() {
+  if (drawPending) return;
+  drawPending = true;
+  requestAnimationFrame(() => {
+    drawPending = false;
+    const s = state.steering, tilt = Math.round(Math.abs(offset()));
+    ui.num.textContent = (s < 0 ? '-' : '+') + Math.abs(s).toFixed(2);
+    ui.deg.textContent = tilt ? `${tilt}° ${offset() < 0 ? 'left' : 'right'}` : 'Straight';
+    ui.needle.setAttribute('transform', `rotate(${s * 62} 120 118)`);
+    ui.band.setAttribute('stroke-dasharray', `0 ${100 + Math.min(0, s * 100)} ${Math.abs(s) * 100} 400`);
+    ui.preview.style.transform = `translateX(${(s + 1) * 50}%)`;
+    for (const { el, key, fill, edge, pct } of pedals) {
+      const v = state[key], percent = Math.round(v * 100);
+      fill.style.transform = `scaleY(${v})`;
+      edge.style.transform = `translateY(${(1 - v) * 100}%)`;
+      if (pct.textContent !== String(percent)) { pct.textContent = percent; el.setAttribute('aria-valuenow', percent); }
+    }
+  });
+}
+draw();
+
+/* --------------------------------------------------------------- status -- */
+let current = ['Not connected', 'wait'], flashing = 0;
+function showStatus() {
+  if (flashing) return;
+  let [text, tone] = current;
+  if (tone === 'live' && !sensorSeen && noSensor) [text, tone] = ['No tilt sensor, pedals only', 'wait'];
+  $('#status').textContent = text;
+  $('#pill').dataset.tone = tone;
+  $('#drive').classList.toggle('live', current[1] === 'live');
+}
+function status(text, tone) { current = [text, tone]; showStatus(); }
+function flash(text) {
+  clearTimeout(flashing);
+  $('#status').textContent = text;
+  flashing = setTimeout(() => { flashing = 0; showStatus(); }, 900);
+}
+let noSensor = false;
+
+/* ----------------------------------------------------------- connection -- */
+let peer = null, attempt = 0, failures = 0, retryTimer = 0, lastPong = 0, pings = [];
+
+async function connect() {
+  clearTimeout(retryTimer);
+  const mine = ++attempt;
+  peer?.close();
+  channel = null; pings = []; lastPong = performance.now();
+  if (failures < 3) status(failures ? 'Reconnecting…' : 'Connecting…', 'wait');
+  const pc = peer = new RTCPeerConnection();
+  // The browser's nearest thing to UDP: no waiting to restore order, no resends.
+  const ch = pc.createDataChannel('wheel', { ordered: false, maxRetransmits: 0 });
+  ch.onopen = () => {
+    if (mine !== attempt) return;
+    channel = ch; seq = 0; failures = 0; lastPong = performance.now();
+    $('#lost').hidden = true;
+    status('Connected', 'live'); send(); ping();
+  };
+  ch.onmessage = e => {
+    if (mine !== attempt) return;
+    if (e.data === 'b') { standDown(); return; }
+    lastPong = performance.now();
+    pings = [...pings.slice(-8), lastPong - Number(e.data.slice(1))];
+    const median = [...pings].sort((a, b) => a - b)[pings.length >> 1];
+    status(`Connected, ${median < 10 ? median.toFixed(1) : Math.round(median)} ms`, 'live');
+  };
+  pc.onconnectionstatechange = () => { if (mine === attempt && pc.connectionState === 'failed') retry(); };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== 'complete') await new Promise(done => {
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') done(); };
+      setTimeout(done, 1000);
+    });
+    const reply = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: myId, sdp: pc.localDescription.sdp }), signal: AbortSignal.timeout(5000) });
+    if (reply.status === 409) { if (mine === attempt) standDown(); return; }
+    if (!reply.ok) throw new Error(await reply.text());
+    const answer = await reply.json();
+    if (mine === attempt) await pc.setRemoteDescription(answer);
+  } catch (error) {
+    console.warn('connect failed', error);
+    if (mine === attempt) retry();
+  }
+}
+function retry() {
+  channel = null;
+  // After a few quick failures, say what to check rather than spin.
+  if (++failures >= 3) { status("Can't reach the PC", 'lost'); $('#settings').hidden = true; $('#lost').hidden = false; }
+  else status('Reconnecting…', 'wait');
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, failures >= 3 ? 2000 : 700);
+}
+function ping() { if (channel?.readyState === 'open') channel.send('p' + performance.now()); }
+
+/** Another phone was here first. Wait, and offer the wheel once it is free.
+ *  Taking it automatically would hand the car to a phone lying on a table. */
+function standDown() {
+  started = false; attempt++; channel = null;
+  clearTimeout(retryTimer);
+  peer?.close();
+  status('Not connected', 'lost');
+  $('#settings').hidden = $('#lost').hidden = true;
+  $('#taken').hidden = false;
+  showSeat(false);
+}
+function showSeat(free) {
+  $('#takenTitle').textContent = free ? 'The wheel is free' : 'Another phone is driving';
+  $('#takenText').textContent = free ? 'The other phone has disconnected.' : 'You can drive as soon as it disconnects.';
+  $('#retake').disabled = !free;
+}
+setInterval(async () => {
+  if ($('#taken').hidden || document.hidden) return;
+  try {
+    const reply = await fetch('/seat/' + myId, { signal: AbortSignal.timeout(3000) });
+    showSeat((await reply.json()).free === true);
+  } catch { showSeat(false); }
+}, 1000);
+// Closing the page frees the wheel at once; otherwise the PC holds it a few
+// seconds in case this is only a WiFi blip.
+addEventListener('pagehide', () => {
+  if (channel?.readyState === 'open') channel.send('q');
+  channel = null;
+});
+tap($('#retake'), () => {
+  if ($('#retake').disabled) return;
+  $('#taken').hidden = true; started = true; failures = 0; connect(); });
+
+let started = false;
+setInterval(() => {
+  if (!started || DEMO || document.hidden) return;
+  ping();
+  // WebRTC takes many seconds to admit a link is dead; silence is quicker.
+  const quiet = performance.now() - lastPong;
+  if (channel ? quiet > 2000 : quiet > 9000) { failures++; connect(); }
+}, 500);
+
+/* ---------------------------------------------------------------- start -- */
+async function stayAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* low battery, or unsupported */ } }
+
+$('#go').addEventListener('click', async () => {
+  $('#error').textContent = '';
+  if (DEMO) { $('#start').hidden = true; startDemo(); return; }
+  try {
+    // iOS asks the driver here, and only allows asking from a tap.
+    const ask = window.DeviceOrientationEvent?.requestPermission;
+    if (ask && await ask.call(DeviceOrientationEvent) !== 'granted') {
+      $('#error').textContent = 'Steering needs motion access. Close this tab, open the page again and tap Allow.';
+      return;
+    }
+  } catch (error) {
+    $('#error').textContent = 'Could not turn on the tilt sensor: ' + error.message;
+    return;
+  }
+  addEventListener('deviceorientation', onTilt);
+  $('#start').hidden = true;
+  started = true;
+  stayAwake();
+  connect();
+  setTimeout(() => { noSensor = !sensorSeen; showStatus(); }, 2000);
+});
+
+/** Preview only: steer by dragging the gauge or with the arrow keys. */
+function startDemo() {
+  sensorSeen = true;
+  status('Preview: drag the gauge to steer', 'live');
+  const drag = e => steer((within(e, $('#gauge')).right * 2 - 1) * settings.lock * 1.1);
+  $('#gauge').style.cursor = 'ew-resize';
+  hold($('#gauge'), drag, drag, none);
+  addEventListener('keydown', e => {
+    const by = { ArrowLeft: -3, ArrowRight: 3 }[e.key];
+    if (by) { e.preventDefault(); steer(clamp(angle + by, -90, 90)); }
+  });
+  steer(14);
+}
+if (DEMO) {
+  $('#steps').innerHTML = `<li><b>This is a preview.</b> It shows the controls but isn't linked to a PC.</li>
+    <li><b>Drag the gauge</b> to steer, or use the left and right arrow keys.</li>
+    <li><b>To drive for real,</b> scan the QR code from the WheelBridge tray icon.</li>`;
+  $('#go').textContent = 'Try a preview here';
+  const [main, backup] = document.documentElement.dataset.demo.split(' ');
+  if (main) {
+    $('#steps').innerHTML = `<li><b>Join the PC's WiFi.</b> WheelBridge must be running on the PC.</li>
+      <li><b>Accept the warning</b> the first time. In Safari, Show Details, then visit this website. In Chrome, Advanced, then Proceed.</li>
+      <li><b>First phone in drives.</b> The next can take over when it disconnects.</li>`;
+    $('#go').insertAdjacentHTML('beforebegin', '<a class="real">Open the real controls</a>');
+    $('#go').insertAdjacentHTML('afterend', '<p>If that link doesn\'t open, <a class="backup">use this one</a>.</p>');
+    $('.real').href = main;
+    $('.backup').href = backup;
+    $('#go').classList.add('second');
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  // Let go of everything before iOS suspends the page. It may never report the
+  // finger lifting, which would leave that control ignoring every new touch.
+  if (document.hidden) releases.forEach(release => release());
+  else if (started) { stayAwake(); connect(); }
+});
+document.addEventListener('gesturestart', e => e.preventDefault());
+</script>
+</body>
+</html>

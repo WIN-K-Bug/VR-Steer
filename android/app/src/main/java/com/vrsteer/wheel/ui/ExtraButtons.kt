@@ -117,17 +117,17 @@ private fun RowScope.HeldButton(
             Text(
                 text = button.label,
                 color = if (pressed) Color.White else ShifterInk,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.1.sp,
+                letterSpacing = 0.4.sp,
                 maxLines = 1,
             )
             Text(
                 text = "BTN ${button.vjoyNumber}",
                 color = if (pressed) CyanSoft else TextFaint,
-                fontSize = 8.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
+                letterSpacing = 0.4.sp,
             )
         }
     }
