@@ -209,6 +209,7 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 // <html>; the page the receiver serves never does.
 const DEMO = 'demo' in document.documentElement.dataset;
 // Tells the PC which phone this is, so a reload keeps its place at the wheel.
+const BUILD = '__BUILD__';     // filled in by the PC
 const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
 let myId = makeId();
 try { myId = sessionStorage.getItem('vrsteer-id') || myId; sessionStorage.setItem('vrsteer-id', myId); } catch { /* private mode */ }
@@ -240,7 +241,8 @@ function within(e, el) {
   const r = el.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   const [up, right] = { 0: [1 - y, x], 90: [x, y], 180: [y, 1 - x], 270: [1 - x, 1 - y] }[rot];
-  return { up: clamp(up, 0, 1), right: clamp(right, 0, 1) };
+  // A hidden element has no size, and 0/0 must not reach the car as input.
+  return { up: clamp(up || 0, 0, 1), right: clamp(right || 0, 0, 1) };
 }
 
 /* ------------------------------------------------------------- settings -- */
@@ -287,13 +289,15 @@ function shape(delta) {   // identical to MotionReader.shape on Android
   return mag <= dz ? 0 : Math.sign(x) * ((mag - dz) / (1 - dz)) ** settings.curve;
 }
 function steer(degrees) {
+  if (!Number.isFinite(degrees)) return;
   angle = degrees;
   state.steering += (1 - settings.smoothing) * (shape(offset()) - state.steering);
   changed();
 }
-let sensorSeen = false;
+let sensorSeen = false, lastTilt = 0;
 function onTilt(e) {
-  if (e.beta === null) return;
+  if (!Number.isFinite(e.beta) || document.hidden) return;
+  lastTilt = performance.now();
   if (!sensorSeen) { sensorSeen = true; showStatus(); }
   // How far the phone's long edge is above horizontal, which is the wheel
   // angle however far back the phone is leaned. Going through sin/asin folds
@@ -301,24 +305,47 @@ function onTilt(e) {
   steer(Math.asin(Math.sin(e.beta * Math.PI / 180)) * 180 / Math.PI);
 }
 
-/** Press-and-hold tracking of one finger, so the other thumb never releases it. */
-const releases = [];   // lets go of each control; see visibilitychange
+/** Press-and-hold tracking, per finger, so the other thumb never releases it.
+ *  The newest finger on a control drives it.
+ *
+ *  Phones do not always report a finger lifting: a system swipe or a
+ *  notification can swallow it. Trusting that event alone left the brake on at
+ *  100% and deaf to new touches, so settle() also compares with the fingers
+ *  that are really on the glass, at every touch anywhere. */
+const releases = [];   // lets go of each control; see letGo
+const settlers = [];
 function hold(el, down, move, up) {
-  let finger = null;
-  const release = () => { if (finger !== null) { finger = null; up(); } };
+  const fingers = [];
+  const release = () => { if (fingers.length) { fingers.length = 0; up(); } };
   releases.push(release);
+  settlers.push(touches => {
+    const real = touches.filter(t => el.contains(t.target)).length;
+    if (!real) release();
+    else if (fingers.length > real) fingers.splice(0, fingers.length - real);   // the oldest are the lost ones
+  });
   // Stops iOS text selection and the magnifier on a long press.
   el.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
   el.addEventListener('pointerdown', e => {
-    if (finger !== null) return;
-    finger = e.pointerId;
-    try { el.setPointerCapture(finger); } catch { /* already lifted */ }
+    fingers.push(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
     down(e);
   });
-  el.addEventListener('pointermove', e => { if (e.pointerId === finger) move(e); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === fingers.at(-1)) move(e); });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    el.addEventListener(type, e => { if (e.pointerId === finger) release(); });
+    el.addEventListener(type, e => {
+      const at = fingers.indexOf(e.pointerId);
+      if (at < 0) return;
+      fingers.splice(at, 1);
+      if (!fingers.length) up();
+    });
 }
+for (const type of ['touchstart', 'touchend', 'touchcancel'])
+  addEventListener(type, e => { const touches = [...e.touches]; settlers.forEach(settle => settle(touches)); },
+    { capture: true, passive: true });
+const letGo = () => releases.forEach(release => release());
+addEventListener('blur', letGo);        // Control Center, a call, a dialog
+/** For when the tilt can no longer be trusted: straight ahead, pedals up. */
+function goNeutral() { letGo(); state.steering = 0; changed(); }
 const none = () => {};
 /** A one-shot button. Acts on release, so the finger cannot land on whatever
  *  appears underneath; also works from a keyboard or VoiceOver. */
@@ -382,7 +409,7 @@ function showSettings() {
 }
 tap($('#invert'), () => { settings.invert = !settings.invert; save(); showSettings(); });
 tap($('#reset'), () => { Object.assign(settings, defaults()); save(); showSettings(); });
-tap($('#open'), () => { releases.forEach(release => release()); showSettings(); $('#settings').hidden = false; });
+tap($('#open'), () => { letGo(); showSettings(); $('#settings').hidden = false; });
 tap($('#close'), () => { $('#settings').hidden = true; });
 
 /* -------------------------------------------------------------- drawing --
@@ -468,6 +495,8 @@ async function connect() {
     if (reply.status === 409) { if (mine === attempt) standDown(); return; }
     if (!reply.ok) throw new Error(await reply.text());
     const answer = await reply.json();
+    // The PC was updated while this tab was open: get the matching page.
+    if (answer.build && answer.build !== BUILD) { location.reload(); return; }
     if (mine === attempt) await pc.setRemoteDescription(answer);
   } catch (error) {
     console.warn('connect failed', error);
@@ -521,6 +550,12 @@ let started = false;
 setInterval(() => {
   if (!started || DEMO || document.hidden) return;
   ping();
+  // iOS reports the tilt continuously, even held still, so silence means it
+  // stopped. Without this the car would go on turning. Android reports only
+  // changes, so there silence is normal.
+  if (sensorSeen && window.DeviceOrientationEvent?.requestPermission && performance.now() - lastTilt > 1500) {
+    sensorSeen = false; noSensor = true; state.steering = 0; changed(); showStatus();
+  }
   // WebRTC takes many seconds to admit a link is dead; silence is quicker.
   const quiet = performance.now() - lastPong;
   if (channel ? quiet > 2000 : quiet > 9000) { failures++; connect(); }
@@ -585,7 +620,7 @@ if (DEMO) {
 document.addEventListener('visibilitychange', () => {
   // Let go of everything before iOS suspends the page. It may never report the
   // finger lifting, which would leave that control ignoring every new touch.
-  if (document.hidden) releases.forEach(release => release());
+  if (document.hidden) goNeutral();
   else if (started) { stayAwake(); connect(); }
 });
 document.addEventListener('gesturestart', e => e.preventDefault());

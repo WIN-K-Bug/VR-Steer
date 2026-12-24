@@ -14,6 +14,7 @@ Run directly it prints live values, for debugging.
 """
 
 import json
+import math
 import socket
 import sys
 import threading
@@ -770,6 +771,7 @@ class Presence:
         self.pc_name = pc_name
         self.observer = observer
         self.seat = seat
+        self._retry_at, self._retry_wait = 0.0, NETWORK_CHECK_INTERVAL
         self.bridge = start_web_bridge(ip, pc_name, observer, seat)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._watch, daemon=True)
@@ -777,20 +779,42 @@ class Presence:
 
     def _watch(self):
         while not self._stop.wait(NETWORK_CHECK_INTERVAL):
-            ip = local_ip()
-            if ip == self.ip or ip == "127.0.0.1":
-                continue
-            self._withdraw()
             try:
-                self.zc = Zeroconf()
-                self.info = advertise(self.zc, ip, self.pc_name)
+                self._check()
             except Exception as exc:
-                self.ip = None              # not published: try again shortly
-                self.observer.on_network(f"could not advertise on {ip}: {exc!r}")
-                continue
-            self.ip = ip
-            self.observer.on_network(f"network changed, now reachable at {ip}")
-            self.bridge = start_web_bridge(ip, self.pc_name, self.observer, self.seat)
+                # This thread is what follows the PC to a new network, so it
+                # has to outlive any single failure.
+                self.observer.on_network(f"network check failed: {exc!r}")
+
+    def _check(self):
+        ip = local_ip()
+        if ip == self.ip or ip == "127.0.0.1":
+            self._revive_bridge()
+            return
+        self._withdraw()
+        try:
+            self.zc = Zeroconf()
+            self.info = advertise(self.zc, ip, self.pc_name)
+        except Exception as exc:
+            self.ip = None              # not published: try again shortly
+            self.observer.on_network(f"could not advertise on {ip}: {exc!r}")
+            return
+        self.ip = ip
+        self.observer.on_network(f"network changed, now reachable at {ip}")
+        self.bridge = start_web_bridge(ip, self.pc_name, self.observer, self.seat)
+
+    def _revive_bridge(self):
+        """Try again if the web app could not start, less often each time:
+        its port may only have been busy for a moment."""
+        if self.bridge is None or not self.bridge.failed:
+            return
+        now = time.monotonic()
+        if now < self._retry_at:
+            return
+        self._retry_wait = min(self._retry_wait * 2, 600.0)
+        self._retry_at = now + self._retry_wait
+        self.bridge.stop()
+        self.bridge = start_web_bridge(self.ip, self.pc_name, self.observer, self.seat)
 
     def _withdraw(self):
         bridge, self.bridge = self.bridge, None
@@ -869,6 +893,12 @@ def main(observer=None, stop_event=None) -> int:
                 data, addr = sock.recvfrom(MAX_DATAGRAM)
             except socket.timeout:
                 continue
+            except OSError as exc:
+                # Windows reports network trouble here (sleep, WiFi going
+                # away). Dying would take the wheel away until a restart.
+                bad_packet(f"[network error, carrying on: {exc!r}]")
+                time.sleep(0.05)
+                continue
 
             # One driver at a time. Obeying whichever packet came last makes
             # the car flick between two phones a hundred times a second.
@@ -914,11 +944,15 @@ def main(observer=None, stop_event=None) -> int:
                 last_seq = seq
 
             try:
-                steering = max(-1.0, min(1.0, float(msg.get("steering", 0.0))))
+                values = [float(msg.get(k, 0.0)) for k in ("steering", "accel", "brake")]
+                # json accepts NaN, and clamping turns it into 1.0: full brake.
+                if not all(math.isfinite(v) for v in values):
+                    raise ValueError("not a finite number")
+                steering = max(-1.0, min(1.0, values[0]))
                 # Pedals are 0.0..1.0 floats now. float() also accepts the old
                 # booleans, so a client still sending true/false keeps working.
-                accel = max(0.0, min(1.0, float(msg.get("accel", 0.0))))
-                brake = max(0.0, min(1.0, float(msg.get("brake", 0.0))))
+                accel = max(0.0, min(1.0, values[1]))
+                brake = max(0.0, min(1.0, values[2]))
                 buttons = int(msg.get("buttons", 0)) & EXTRA_BUTTON_MASK
             except (TypeError, ValueError, OverflowError):
                 # OverflowError: json accepts Infinity, int() does not.

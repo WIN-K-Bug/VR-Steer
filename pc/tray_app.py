@@ -496,12 +496,20 @@ def main():
     icon_holder["icon"] = icon
 
     def run_receiver():
-        try:
-            code = receiver.main(observer=observer, stop_event=stop_event)
-        except Exception as exc:
-            log.write(f"receiver crashed: {exc!r}")
-            notify(f"Receiver stopped unexpectedly: {exc}", f"{APP_NAME} crashed")
-            code = 1
+        while True:
+            started = time.monotonic()
+            try:
+                code = receiver.main(observer=observer, stop_event=stop_event)
+                break
+            except Exception as exc:
+                log.write("receiver crashed: " + traceback.format_exc())
+                # Start over rather than leave the driver without a wheel,
+                # unless it dies straight away every time.
+                if stop_event.is_set() or time.monotonic() - started < 10:
+                    notify(f"Receiver stopped unexpectedly: {exc}", f"{APP_NAME} crashed")
+                    code = 1
+                    break
+                stop_event.wait(1)
         if code != 0 and not stop_event.is_set():
             # Startup failure (port busy, most likely). The balloon is already
             # up; give it a moment to be seen, then close the tray rather than

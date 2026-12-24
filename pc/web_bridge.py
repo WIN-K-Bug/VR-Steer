@@ -16,6 +16,7 @@ is self-signed and made on this PC, so Safari shows a warning once.
 """
 
 import asyncio
+import hashlib
 import ipaddress
 import json
 import os
@@ -162,6 +163,8 @@ class WebBridge:
         self.guide = None                   # the plain http server
         self._peer = None
         self._stopped = False
+        self.build = ""
+        self.failed = False                 # receiver.Presence tries again
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self):
@@ -184,7 +187,7 @@ class WebBridge:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(ensure_cert(self.ip, self.host))
             self.httpd, address = self._listen(
-                self.https_ports, 443, _make_handler(self, read_page("index.html")))
+                self.https_ports, 443, _make_handler(self, self._controls_page()))
             self.url = "https://" + address
             # The handshake waits until the per-connection thread first reads,
             # so one stalled client cannot block the others.
@@ -192,6 +195,7 @@ class WebBridge:
                 self.httpd.socket, server_side=True, do_handshake_on_connect=False)
             threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         except Exception as exc:
+            self.failed = True
             self.on_status(None, f"web app unavailable: {exc!r}")
             return
         if self._stopped:       # stop() came while we were still starting
@@ -204,6 +208,14 @@ class WebBridge:
     def progress(self, stage: str, phone: str):
         if self._progress and phone != self.ip:     # not this PC's own browser
             self._progress(stage, phone)
+
+    def _controls_page(self) -> bytes:
+        """The page, stamped with its own version. A phone's tab outlives an
+        update of this program, and would go on running the old page's bugs:
+        the page compares this with the version in each /offer reply."""
+        page = read_page("index.html")
+        self.build = hashlib.sha256(page).hexdigest()[:12]
+        return page.replace(b"__BUILD__", self.build.encode())
 
     def _start_guide(self):
         """Serve the page a phone sees first. Returns its address, or None:
@@ -331,7 +343,8 @@ class WebBridge:
         previous, self._peer = self._peer, peer
         if previous is not None:
             asyncio.ensure_future(previous.close())
-        return {"type": peer.localDescription.type, "sdp": peer.localDescription.sdp}
+        return {"type": peer.localDescription.type, "sdp": peer.localDescription.sdp,
+                "build": self.build}
 
 
 class _Server(ThreadingHTTPServer):
