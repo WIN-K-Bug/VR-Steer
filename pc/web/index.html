@@ -77,11 +77,11 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
 
 .grid { flex:none; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; width:100%; }
 .grid .held { height:46px; border-radius:14px; padding:0 2px; font-size:13px; line-height:1.2; white-space:nowrap; }
-.grid .held.on { background:rgba(34,211,238,.28); border-color:var(--cyan); }
+.grid .held.on { background:color-mix(in srgb,var(--cyan) 28%,transparent); border-color:var(--cyan); }
 .grid small { display:block; font-size:11px; font-weight:500; color:var(--dim); }
 .row { flex:none; display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
 .act { border-radius:99px; padding:0 20px; height:44px; font-size:14px; font-weight:600; }
-.act.main { color:var(--cyan-soft); background:rgba(34,211,238,.12); border-color:rgba(34,211,238,.45); }
+.act.main { color:var(--cyan-soft); background:color-mix(in srgb,var(--cyan) 12%,transparent); border-color:color-mix(in srgb,var(--cyan) 45%,transparent); }
 .act:disabled { opacity:.45; cursor:default; }
 .act:active { background:var(--pressed); }
 
@@ -89,7 +89,7 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
   padding:calc(12px + var(--t)) calc(22px + var(--r)) calc(12px + var(--b)) calc(22px + var(--l)); }
 #settings { gap:6px; justify-content:space-between; }
 .top { display:flex; align-items:center; gap:10px; }
-.top h2 { flex:1; font-size:19px; }
+.top h2 { flex:1; font-size:16px; line-height:1.15; }
 .track { position:relative; height:16px; }
 .track::before { content:""; position:absolute; inset:5px 0; border-radius:3px; background:rgba(255,255,255,.12); }
 .track::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:2px; margin-left:-1px; background:rgba(255,255,255,.4); }
@@ -112,13 +112,13 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
   justify-items:center; gap:22px 48px; padding:calc(20px + var(--st)) calc(24px + var(--sr)) calc(20px + var(--sb)) calc(24px + var(--sl)); }
 #start > div { max-width:350px; width:100%; }
 #start h1 { font-size:32px; line-height:1.05; letter-spacing:-.02em; margin-bottom:14px; }
-#start svg { display:block; width:min(300px,72vw); }
+#start > svg { display:block; width:min(230px,56vw); }
 #phone { transform-box:fill-box; transform-origin:center; animation:turn 3.6s ease-in-out infinite alternate; }
 @keyframes turn { from { transform:rotate(-17deg); } to { transform:rotate(17deg); } }
 #start ol { padding:0 0 0 1.4em; display:grid; gap:8px; color:var(--dim); }
 #start ol b { color:var(--text); font-weight:600; }
 #start li::marker { color:var(--cyan-soft); font-weight:700; }
-#go { width:100%; height:54px; margin-top:20px; border-radius:99px; font-size:17px; font-weight:700; color:#04222a; background:var(--cyan); border:0; }
+#go { width:100%; height:54px; margin-top:14px; border-radius:99px; font-size:17px; font-weight:700; color:#04222a; background:var(--cyan); border:0; }
 #go:active { background:var(--cyan-soft); }
 #start .real { display:grid; place-items:center; height:54px; margin-top:20px; border-radius:99px; font-size:17px; font-weight:700;
   color:#04222a; background:var(--cyan); text-decoration:none; }
@@ -127,7 +127,62 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
 #start p a { color:var(--cyan-soft); }
 #error { margin-top:12px; color:var(--red-soft); }
 #error:empty { display:none; }
-@media (min-aspect-ratio:5/4) { #start { grid-template-columns:auto minmax(0,350px); align-items:center; } #start svg { width:min(300px,38vw); } }
+@media (min-aspect-ratio:5/4) { #start { grid-template-columns:auto minmax(0,350px); align-items:center; } #start > svg { width:min(300px,34vw); } }
+/* ---- Truck layout: a cab dashboard at night, lit in amber. ---- */
+html[data-layout=truck] { --cyan:#f5a524; --cyan-soft:#ffc970; --base:#1c1a18; --pressed:#3a3026; --blue:#60a5fa; }
+html[data-layout=truck] .race, html:not([data-layout=truck]) .truck { display:none !important; }
+[data-layout=truck] #app { background:radial-gradient(120% 90% at 50% 0,#2a2119,#0b0a09 70%); }
+[data-layout=truck] .sheet, [data-layout=truck] #start { background:radial-gradient(120% 70% at 50% 0,#2a2119,#0b0a09 70%); }
+[data-layout=truck] .side { width:21%; }
+[data-layout=truck] .pedal { background:#110f0d; }
+[data-layout=truck] .mid { display:grid; grid-template:44px minmax(0,1fr) auto / auto minmax(0,1fr) auto; }
+[data-layout=truck] .mid > * { grid-column:1/-1; }
+[data-layout=truck] .row { display:contents; }
+[data-layout=truck] #center { grid-area:1/1; padding:0 16px; }
+[data-layout=truck] #pill { grid-area:1/2; justify-self:center; font-size:12px; padding:5px 11px 5px 9px; }
+[data-layout=truck] #open { grid-area:1/3; width:44px; padding:0; display:grid; place-items:center; }
+#open svg, [data-layout=truck] #open span { display:none; }
+[data-layout=truck] #open svg { display:block; width:21px; }
+.icon { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+
+.blinker { flex:none; height:58px; border-radius:18px; color:#5f7a68; display:grid; place-items:center; }
+.blinker svg { width:38px; height:30px; fill:currentColor; }
+.blinker.on { color:#4ade80; background:#12301e; border-color:#22c55e; box-shadow:0 0 22px rgba(34,197,94,.45); }
+
+.cab { display:flex; justify-content:center; align-items:center; gap:10px; width:100%; height:100%; max-height:260px; }
+.stack { flex:1; max-width:92px; height:100%; max-height:150px; display:grid; gap:6px; grid-template-rows:1fr 1fr; }
+.stack .held { border-radius:14px; padding:0; font-size:20px; line-height:1.05; }
+.stack small { display:block; font-size:11px; font-weight:600; color:var(--dim); }
+.stack .on { background:var(--pressed); border-color:var(--cyan); color:var(--cyan-soft); }
+.wheel { position:relative; flex:none; height:100%; aspect-ratio:1; max-width:46%; display:grid; place-items:center; }
+.wheel > svg { position:absolute; inset:0; width:100%; height:100%; }
+.hub { position:relative; width:42%; aspect-ratio:1; border-radius:50%; padding:0; color:#d8c3a3; border:1px solid rgba(255,255,255,.2);
+  background:radial-gradient(circle at 50% 30%,#40372e,#1b1714); display:grid; place-content:center; justify-items:center; font-size:10px; font-weight:700; line-height:1.1; }
+.hub svg { width:20px; height:20px; }
+.hub.on { color:#1b1204; background:var(--cyan); border-color:var(--cyan-soft); box-shadow:0 0 0 6px rgba(245,165,36,.22),0 0 30px rgba(245,165,36,.5); }
+
+/* Rocker switches, each with its own lamp colour, as on a real dashboard. */
+.switches { width:100%; display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.rocker { --lamp:var(--cyan); position:relative; height:47px; border-radius:10px; padding:0 2px 3px; display:grid; place-content:center; justify-items:center; gap:1px;
+  font-size:11px; font-weight:600; line-height:1.15; white-space:nowrap; color:#d9d2c9; border-color:rgba(255,255,255,.1);
+  background:linear-gradient(#2b2723,#1b1816 52%,#141210 54%,#1a1715); box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 2px 3px rgba(0,0,0,.45); }
+.rocker svg { width:21px; height:21px; color:var(--lamp); }
+.rocker::after { content:""; position:absolute; left:28%; right:28%; bottom:3px; height:2px; border-radius:2px; background:var(--lamp); opacity:.3; }
+.rocker.on { color:#fff; border-color:var(--lamp); background:linear-gradient(#141210,#1a1715 46%,#2b2723 48%,#332d27);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.6),0 0 16px color-mix(in srgb,var(--lamp) 45%,transparent); }
+.rocker.on::after { opacity:1; box-shadow:0 0 8px var(--lamp); }
+
+/* Choosing a layout: cards on the start page, a switch in Settings. */
+.cards { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+.card { padding:10px 10px 9px; border-radius:16px; text-align:left; line-height:1.25; }
+.card svg { width:100%; height:44px; margin-bottom:6px; }
+.card b { display:block; font-size:15px; color:var(--text); }
+.card small { font-size:12px; color:var(--dim); }
+.card[aria-checked=true] { border-color:var(--cyan); box-shadow:inset 0 0 0 1px var(--cyan); background:color-mix(in srgb,var(--cyan) 12%,var(--base)); }
+.seg { flex:none; display:flex; padding:3px; border-radius:99px; background:rgba(0,0,0,.35); border:1px solid var(--line); }
+.seg button { height:38px; padding:0 14px; border:0; border-radius:99px; background:none; font-size:14px; font-weight:600; color:var(--dim); }
+.seg [aria-checked=true] { color:#0b0f14; background:var(--cyan); }
+@media (max-width:360px) { .cards { gap:8px; } }
 @media (prefers-reduced-motion:reduce) { #phone, .pill i { animation:none !important; } }
 </style>
 </head>
@@ -135,29 +190,49 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
 <div id="app" data-rot="0">
   <div id="drive">
     <div class="side" style="--tint:var(--red);--soft:var(--red-soft)">
-      <button class="held shift" data-gear="down">Gear down</button>
+      <button class="held shift race" data-gear="down">Gear down</button>
+      <button class="held blinker truck" data-key="left" aria-label="Left indicator"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M17 1v8h20v12H17v8L1 15z"/></svg></button>
       <div class="pedal" data-pedal="brake" role="slider" aria-label="Brake" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div><div class="edge"></div><b class="pct">0</b><b class="name">Brake</b></div>
     </div>
     <div class="mid">
       <div class="pill" id="pill" data-tone="wait" role="status"><i></i><span id="status">Not connected</span></div>
-      <div class="gauge" id="gauge"><svg viewBox="0 0 240 112" aria-hidden="true">
+      <div class="gauge race" id="gauge"><svg viewBox="0 0 240 112" aria-hidden="true">
         <path class="arc" d="M28.2 69.2A104 104 0 0 1 211.8 69.2"/>
         <path class="arc" id="band" pathLength="200" d="M28.2 69.2A104 104 0 0 1 211.8 69.2"/>
         <path d="M120 6V24" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
         <g id="needle"><circle cx="120" cy="14" r="9" fill="#22d3ee" stroke="#06090c" stroke-width="3"/></g>
         <text id="num" x="120" y="76">+0.00</text><text id="deg" x="120" y="100">Straight</text>
       </svg></div>
-      <div class="grid" id="extras"></div>
-      <div class="row"><button class="act main" id="center">Center</button><button class="act" id="open">Settings</button></div>
+      <div class="grid race" id="extras"></div>
+      <div class="cab truck">
+        <div class="stack"><button class="held" data-gear="down">−<small>Gear</small></button><button class="held" data-key="retarderdown">−<small>Retarder</small></button></div>
+        <div class="wheel">
+          <svg viewBox="0 0 200 200" aria-hidden="true">
+            <path d="M100 0v7" stroke="#fff" stroke-opacity=".45" stroke-width="3"/>
+            <g id="rim">
+              <circle cx="100" cy="100" r="82" fill="none" stroke="#0a0908" stroke-width="22"/>
+              <circle cx="100" cy="100" r="82" fill="none" stroke="#3b332b" stroke-width="17"/>
+              <circle cx="100" cy="100" r="87" fill="none" stroke="#fff" stroke-opacity=".09" stroke-width="2"/>
+              <path d="M22 92 64 88M178 92 136 88M66 174 84 134M134 174 116 134" stroke="#4a4037" stroke-width="13" stroke-linecap="round"/>
+              <path d="M92 18h16" stroke="#f5a524" stroke-width="17"/>
+            </g>
+          </svg>
+          <button class="held hub" data-key="horn" id="horn">Horn</button>
+        </div>
+        <div class="stack"><button class="held" data-gear="up">+<small>Gear</small></button><button class="held" data-key="retarderup">+<small>Retarder</small></button></div>
+      </div>
+      <div class="switches truck" id="switches"></div>
+      <div class="row"><button class="act main" id="center">Center</button><button class="act" id="open" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg><span>Settings</span></button></div>
     </div>
     <div class="side" style="--tint:var(--green);--soft:var(--green-soft)">
-      <button class="held shift" data-gear="up">Gear up</button>
+      <button class="held shift race" data-gear="up">Gear up</button>
+      <button class="held blinker truck" data-key="right" aria-label="Right indicator"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M21 1v8H1v12h20v8l16-14z"/></svg></button>
       <div class="pedal" data-pedal="accel" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div><div class="edge"></div><b class="pct">0</b><b class="name">Throttle</b></div>
     </div>
   </div>
 
   <div id="settings" class="sheet" hidden>
-    <div class="top"><h2>Steering feel</h2>
+    <div class="top"><div class="seg" role="radiogroup" aria-label="Layout"><button role="radio" data-pick="race">Racing</button><button role="radio" data-pick="truck">Truck</button></div><h2>Steering feel</h2>
       <button class="act" id="invert" aria-pressed="false"></button><button class="act" id="reset">Reset</button><button class="act main" id="close">Done</button></div>
     <div class="track" aria-hidden="true"><div class="slide" id="preview"></div></div>
     <div id="options"></div>
@@ -178,14 +253,14 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
 
 <div id="start">
   <svg viewBox="0 0 300 190" aria-hidden="true">
-    <path d="M52 62A112 112 0 0 1 248 62" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 11"/>
-    <path d="M66 58 50 66 47 48M234 58l16 8 3-18" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M52 62A112 112 0 0 1 248 62" fill="none" stroke="var(--cyan)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 11"/>
+    <path d="M66 58 50 66 47 48M234 58l16 8 3-18" fill="none" stroke="var(--cyan)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
     <g id="phone">
       <rect x="52" y="62" width="196" height="98" rx="17" fill="#2b3948"/><rect x="56" y="66" width="188" height="90" rx="13" fill="#0a0f14"/>
       <rect x="64" y="74" width="38" height="16" rx="6" fill="#2a394b"/><rect x="198" y="74" width="38" height="16" rx="6" fill="#2a394b"/>
       <rect x="64" y="95" width="38" height="53" rx="8" fill="#1a232d"/><rect x="198" y="95" width="38" height="53" rx="8" fill="#1a232d"/>
       <path d="M64 134h38v6a8 8 0 0 1-8 8H72a8 8 0 0 1-8-8z" fill="#ef4444"/><path d="M198 112h38v28a8 8 0 0 1-8 8h-22a8 8 0 0 1-8-8z" fill="#22c55e"/>
-      <path d="M122 104a40 40 0 0 1 56 0" fill="none" stroke="#22d3ee" stroke-width="5" stroke-linecap="round"/>
+      <path d="M122 104a40 40 0 0 1 56 0" fill="none" stroke="var(--cyan)" stroke-width="5" stroke-linecap="round"/>
       <path d="M116 120h16M142 120h16M168 120h16M116 134h16M142 134h16M168 134h16" stroke="#2a394b" stroke-width="8" stroke-linecap="round"/>
     </g>
   </svg>
@@ -196,6 +271,10 @@ button { font:inherit; color:var(--ink); background:var(--base); border:1px soli
       <li><b>Turn the phone sideways</b> with its top on your left, and hold it like a wheel.</li>
       <li><b>Tap Center</b> once you're comfortable. That becomes straight ahead.</li>
     </ol>
+    <div class="cards" role="radiogroup" aria-label="What are you driving?">
+      <button class="card" role="radio" data-pick="race"><svg viewBox="0 0 120 44" aria-hidden="true"><path d="M4 32c2-7 8-9 20-10l14-9c3-2 7-3 12-3h10c6 0 10 2 14 6l6 6c18 1 32 3 36 8v4H4z" fill="#22d3ee"/><path d="M44 15c3-2 5-2 8-2h5v9H34zM61 13c5 0 8 1 11 4l5 5H61z" fill="#0a0f14"/><circle cx="26" cy="34" r="8" fill="#0a0f14" stroke="#9fb0bd" stroke-width="3"/><circle cx="93" cy="34" r="8" fill="#0a0f14" stroke="#9fb0bd" stroke-width="3"/></svg><b>Racing</b><small>Paddles, DRS, handbrake</small></button>
+      <button class="card" role="radio" data-pick="truck"><svg viewBox="0 0 120 44" aria-hidden="true"><path d="M2 3h72v27H2z" fill="#7a5a2a"/><path d="M2 3h72v4H2z" fill="#a57a36"/><path d="M80 6h20c5 0 8 2 10 6l5 11v12H80z" fill="#f5a524"/><path d="M92 11h8c3 0 5 1 6 4l3 7H92z" fill="#0b0a09"/><path d="M2 32h114v4H2z" fill="#3b332b"/><g fill="#0b0a09" stroke="#b9ab98" stroke-width="3"><circle cx="16" cy="36" r="6"/><circle cx="33" cy="36" r="6"/><circle cx="84" cy="36" r="6"/><circle cx="105" cy="36" r="6"/></g></svg><b>Truck</b><small>ETS2 and ATS switches</small></button>
+    </div>
     <button id="go">Start driving</button>
     <div id="error" role="alert"></div>
   </div>
@@ -246,24 +325,44 @@ function within(e, el) {
 }
 
 /* ------------------------------------------------------------- settings -- */
-const OPTIONS = [   // same ranges and defaults as the Android app
+const OPTIONS = [   // same ranges and defaults as the Android app; see also LAYOUTS
   ['lock', 'Full lock', 20, 90, 45, 1, v => Math.round(v) + '°', 'Tilt for full steering. Lower is twitchier.'],
   ['deadzone', 'Deadzone', 0, .15, 0, .01, v => Math.round(v * 100) + '%', 'Ignores small movement near center.'],
   ['curve', 'Response curve', 1, 2.5, 1, .05, v => v.toFixed(2), 'Higher is gentler near center.'],
   ['smoothing', 'Smoothing', 0, .9, 0, .05, v => Math.round(v * 100) + '%', 'Calms shaky hands, but adds delay.'],
 ];
-const defaults = () => ({ invert: false, ...Object.fromEntries(OPTIONS.map(o => [o[0], o[4]])) });
-const settings = defaults();
-try {
-  const saved = JSON.parse(localStorage.getItem('vrsteer')) || {};
-  for (const [key, , lo, hi] of OPTIONS)
-    if (Number.isFinite(saved[key])) settings[key] = clamp(saved[key], lo, hi);
-  settings.invert = saved.invert === true;
-} catch { /* nothing usable saved */ }
-function save() { try { localStorage.setItem('vrsteer', JSON.stringify(settings)); } catch { /* private mode */ } }
+/* Each layout keeps its own steering feel. 40 tonnes wants a slower wheel. */
+const LAYOUTS = {
+  race: { store: 'vrsteer', feel: {} },
+  truck: { store: 'vrsteer-truck', feel: { lock: 60, curve: 1.2 } },
+};
+let layoutName = 'race';
+const defaults = () => ({ invert: false, ...Object.fromEntries(OPTIONS.map(o => [o[0], o[4]])), ...LAYOUTS[layoutName].feel });
+const settings = {};
+function save() { try { localStorage.setItem(LAYOUTS[layoutName].store, JSON.stringify(settings)); } catch { /* private mode */ } }
+/** Shows a layout and loads its steering feel. */
+function useLayout(name) {
+  layoutName = name in LAYOUTS ? name : 'race';
+  document.documentElement.dataset.layout = layoutName;
+  $$('[data-pick]').forEach(el => el.setAttribute('aria-checked', el.dataset.pick === layoutName));
+  Object.assign(settings, defaults());
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUTS[layoutName].store)) || {};
+    for (const [key, , lo, hi] of OPTIONS)
+      if (Number.isFinite(saved[key])) settings[key] = clamp(saved[key], lo, hi);
+    if (typeof saved.invert === 'boolean') settings.invert = saved.invert;
+  } catch { /* nothing usable saved */ }
+}
+function pickLayout(name) {
+  useLayout(name);
+  try { localStorage.setItem('vrsteer-layout', layoutName); } catch { /* private mode */ }
+}
+let savedLayout = 'race';
+try { savedLayout = localStorage.getItem('vrsteer-layout') || 'race'; } catch { /* private mode */ }
+useLayout(savedLayout);
 
 /* ------------------------------------------------------------- controls -- */
-const state = { steering: 0, accel: 0, brake: 0, up: false, down: false, buttons: 0 };
+const state = { steering: 0, accel: 0, brake: 0, up: false, down: false, buttons: 0, keys: 0 };
 let angle = 0, zero = 0, seq = 0, lastSent = 0, channel = null;
 
 /** Sends straight away, from inside the sensor or touch event. A fixed-rate
@@ -274,7 +373,7 @@ function send() {
   if (channel?.readyState !== 'open' || channel.bufferedAmount > 1500) return;
   lastSent = performance.now();
   channel.send(`{"steering":${state.steering.toFixed(4)},"accel":${state.accel.toFixed(3)},"brake":${state.brake.toFixed(3)},` +
-    `"gear_up":${state.up},"gear_down":${state.down},"seq":${++seq},"buttons":${state.buttons}}`);
+    `"gear_up":${state.up},"gear_down":${state.down},"seq":${++seq},"buttons":${state.buttons},"keys":${state.keys}}`);
 }
 function changed() { send(); draw(); }
 setInterval(function keepAlive() { if (performance.now() - lastSent > 40) send(); }, 25);
@@ -370,6 +469,44 @@ $$('[data-gear]').forEach(el => button(el, 18, on => { state[el.dataset.gear] = 
   $('#extras').append(el);
   button(el, 8, on => { state.buttons = on ? state.buttons | 1 << i : state.buttons & ~(1 << i); });
 });
+/* The truck's switches press the game's own keys, on the PC. Same order as KEYS
+ * in game_keys.py: bit n is entry n. */
+const KEYS = ['engine', 'parking', 'trailer', 'enter', 'lights', 'highbeam', 'hazard', 'wipers', 'cruise',
+  'camera', 'map', 'airhorn', 'horn', 'left', 'right', 'retarderup', 'retarderdown'];
+const icon = body => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const RED = 'var(--red)', BLUE = 'var(--blue)', GREEN = 'var(--green)';
+for (const [key, label, lamp, body] of [
+  ['engine', 'Engine', '', '<path d="M12 3v8"/><path d="M7 6.2a8 8 0 1 0 10 0"/>'],
+  ['parking', 'Park brake', RED, '<circle cx="12" cy="12" r="6.5"/><path d="M10.5 15V9h2.2a1.7 1.7 0 0 1 0 3.5h-2.2M3.5 6a10.5 10.5 0 0 0 0 12M20.5 6a10.5 10.5 0 0 1 0 12"/>'],
+  ['trailer', 'Trailer', '', '<path d="M2 6h15v9H2zM17 15h5v-3M2 15v2h2M10 17h7"/><circle cx="7" cy="17.5" r="2"/>'],
+  ['enter', 'Use / rest', '', '<path d="M4 20V5a1.5 1.5 0 0 1 1.5-1.5h6A1.5 1.5 0 0 1 13 5v15M2.5 20h12M6.5 7h4v4h-4zM13 13h2.5v4a1.7 1.7 0 0 0 3.4 0V9L16 6"/>'],
+  ['lights', 'Lights', GREEN, '<path d="M13 5c5 0 8 3 8 7s-3 7-8 7c-1.6-4-1.6-10 0-14zM9 7 3 9M8.5 12h-6M9 17l-6 2"/>'],
+  ['highbeam', 'High beam', BLUE, '<path d="M13 5c5 0 8 3 8 7s-3 7-8 7c-1.6-4-1.6-10 0-14zM9 7H3M8.5 10.5H2.5M8.5 14H2.5M9 17.5H3"/>'],
+  ['hazard', 'Hazards', RED, '<path d="M12 3.5 21.5 20h-19zM12 9.5 16 16.5H8z"/>'],
+  ['wipers', 'Wipers', BLUE, '<path d="M2.5 10a14 14 0 0 1 19 0l-4 7.5H6.5zM12 17.5 8 9.5"/>'],
+  ['cruise', 'Cruise', GREEN, '<path d="M4.5 18a9 9 0 1 1 15 0M12 13l4-4.5"/><circle cx="12" cy="13.5" r="1.2"/>'],
+  ['camera', 'Camera', '', '<path d="M3 8h4l1.5-2.5h7L17 8h4v11H3z"/><circle cx="12" cy="13" r="3.3"/>'],
+  ['map', 'Map', '', '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'],
+  ['airhorn', 'Air horn', '', '<path d="M3 10v4h3l9 4.5v-13L6 10zM18.5 9a4 4 0 0 1 0 6M6.5 14.5 8 20"/>'],
+]) {
+  const el = document.createElement('button');
+  el.className = 'held rocker';
+  el.dataset.key = key;
+  if (lamp) el.style.setProperty('--lamp', lamp);
+  el.innerHTML = icon(body) + label;
+  $('#switches').append(el);
+}
+$('#horn').insertAdjacentHTML('afterbegin', icon('<path d="M4 10v4h3l8 4V6l-8 4zM18 9.5a4 4 0 0 1 0 5"/>'));
+/** False when the PC says another window is in front of the truck game: the
+ *  switches press nothing then, and the driver should know why. */
+let gameInFront = true;
+$$('[data-key]').forEach(el => {
+  const bit = 1 << KEYS.indexOf(el.dataset.key);
+  button(el, 10, on => {
+    state.keys = on ? state.keys | bit : state.keys & ~bit;
+    if (on && !gameInFront) flash('Click on the game first', 1800);
+  });
+});
 $$('[data-pedal]').forEach(el => {
   const set = e => { state[el.dataset.pedal] = within(e, el).up; changed(); };
   hold(el, set, set, () => { state[el.dataset.pedal] = 0; changed(); });
@@ -407,6 +544,8 @@ function showSettings() {
   $('#invert').setAttribute('aria-pressed', settings.invert);
   $('#invert').classList.toggle('main', settings.invert);
 }
+for (const el of $$('.seg [data-pick]')) tap(el, () => { pickLayout(el.dataset.pick); showSettings(); steer(angle); });
+for (const el of $$('.card')) el.addEventListener('click', () => pickLayout(el.dataset.pick));
 tap($('#invert'), () => { settings.invert = !settings.invert; save(); showSettings(); });
 tap($('#reset'), () => { Object.assign(settings, defaults()); save(); showSettings(); });
 tap($('#open'), () => { letGo(); showSettings(); $('#settings').hidden = false; });
@@ -416,7 +555,7 @@ tap($('#close'), () => { $('#settings').hidden = true; });
  * At most once per frame, and always after the packet has gone. */
 const pedals = $$('[data-pedal]').map(el => ({
   el, key: el.dataset.pedal, fill: el.querySelector('.fill'), edge: el.querySelector('.edge'), pct: el.querySelector('.pct') }));
-const ui = { num: $('#num'), deg: $('#deg'), band: $('#band'), needle: $('#needle'), preview: $('#preview') };
+const ui = { num: $('#num'), deg: $('#deg'), band: $('#band'), needle: $('#needle'), rim: $('#rim'), preview: $('#preview') };
 let drawPending = false;
 function draw() {
   if (drawPending) return;
@@ -427,6 +566,7 @@ function draw() {
     ui.num.textContent = (s < 0 ? '-' : '+') + Math.abs(s).toFixed(2);
     ui.deg.textContent = tilt ? `${tilt}° ${offset() < 0 ? 'left' : 'right'}` : 'Straight';
     ui.needle.setAttribute('transform', `rotate(${s * 62} 120 118)`);
+    ui.rim.setAttribute('transform', `rotate(${s * 135} 100 100)`);
     ui.band.setAttribute('stroke-dasharray', `0 ${100 + Math.min(0, s * 100)} ${Math.abs(s) * 100} 400`);
     ui.preview.style.transform = `translateX(${(s + 1) * 50}%)`;
     for (const { el, key, fill, edge, pct } of pedals) {
@@ -450,10 +590,10 @@ function showStatus() {
   $('#drive').classList.toggle('live', current[1] === 'live');
 }
 function status(text, tone) { current = [text, tone]; showStatus(); }
-function flash(text) {
+function flash(text, ms = 900) {
   clearTimeout(flashing);
   $('#status').textContent = text;
-  flashing = setTimeout(() => { flashing = 0; showStatus(); }, 900);
+  flashing = setTimeout(() => { flashing = 0; showStatus(); }, ms);
 }
 let noSensor = false;
 
@@ -478,6 +618,7 @@ async function connect() {
   ch.onmessage = e => {
     if (mine !== attempt) return;
     if (e.data === 'b') { standDown(); return; }
+    if (e.data[0] === 'g') { gameInFront = e.data === 'g1'; return; }
     lastPong = performance.now();
     pings = [...pings.slice(-8), lastPong - Number(e.data.slice(1))];
     const median = [...pings].sort((a, b) => a - b)[pings.length >> 1];
@@ -511,7 +652,11 @@ function retry() {
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, failures >= 3 ? 2000 : 700);
 }
-function ping() { if (channel?.readyState === 'open') channel.send('p' + performance.now()); }
+function ping() {
+  if (channel?.readyState !== 'open') return;
+  channel.send('p' + performance.now());
+  if (layoutName === 'truck') channel.send('g');    // is the game in front?
+}
 
 /** Another phone was here first. Wait, and offer the wheel once it is free.
  *  Taking it automatically would hand the car to a phone lying on a table. */

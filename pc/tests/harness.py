@@ -15,6 +15,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import connect_page  # noqa: E402
+import game_keys  # noqa: E402
 import receiver  # noqa: E402
 import web_bridge  # noqa: E402
 
@@ -22,6 +23,13 @@ import web_bridge  # noqa: E402
 SCRATCH = tempfile.mkdtemp(prefix="vrsteer-tests-")
 web_bridge.DATA_DIR = connect_page.DATA_DIR = SCRATCH
 connect_page.URL_FILE = os.path.join(SCRATCH, "connect-page.txt")
+
+# Never press a real key. Tests read `typed` and choose which program is in front.
+typed = []
+front = {"program": ""}
+game_keys.send_key = lambda scan, down: typed.append((scan, down))
+game_keys.front_program = lambda: front["program"]
+game_keys.FRONT_CACHE = 0
 
 TLS = ssl._create_unverified_context()
 

@@ -31,7 +31,7 @@ class Page(unittest.TestCase):
                 fh.write(page)
             dom = subprocess.run(
                 [browser, "--headless=new", "--disable-gpu", "--no-first-run",
-                 "--touch-events=enabled", "--window-size=800,400",
+                 "--touch-events=enabled", "--window-size=800,480",
                  f"--user-data-dir={os.path.join(folder, 'profile')}",
                  "--virtual-time-budget=8000", "--dump-dom", "file:///" + path.replace("\\", "/")],
                 capture_output=True, timeout=60).stdout.decode("utf-8", "replace")

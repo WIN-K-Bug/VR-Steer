@@ -94,6 +94,25 @@ on/off.
 
 The paddles are momentary: **one press is one gear change**, no matter how long you hold.
 
+### Truck layout (phone web page)
+
+Pick **Truck** on the start page, or in Settings, for Euro Truck Simulator 2 and American Truck
+Simulator. Steering, pedals and the gear buttons use vJoy exactly as above. Everything else presses
+the game's own default key, so there is nothing to bind:
+
+| On the phone | Key | On the phone | Key |
+|---|---|---|---|
+| Left / right indicator | `[` `]` | Lights / High beam | `L` `K` |
+| Horn (wheel hub) / Air horn | `H` `N` | Hazards / Wipers | `F` `P` |
+| Retarder − / + | `'` `;` | Cruise | `C` |
+| Engine / Park brake | `E` `Space` | Camera (next) | `9` |
+| Trailer / Use or rest | `T` `Enter` | Map | `M` |
+
+The switches only work while the game is the window in front, so they can never type into another
+program; the phone says so if you press one too early. If you changed these keys in the game,
+change them back or edit `KEYS` in `pc/game_keys.py`. Truck keeps its own steering feel, slower
+than Racing by default.
+
 The six centre buttons are **held**, like the buttons on a real wheel: down while your thumb is
 on them, up when it lifts. The labels are just the assignments most people reach for first —
 they are plain joystick buttons 3–8, so bind them to whatever your game needs.
@@ -233,12 +252,13 @@ The phone reads its orientation sensor at 100 Hz, converts the tilt to a steerin
 
 ```json
 {"steering": -0.42, "accel": 0.73, "brake": 0.0, "gear_up": false, "gear_down": false,
- "seq": 1234, "buttons": 5}
+ "seq": 1234, "buttons": 5, "keys": 0}
 ```
 
 `seq` counts up by one per packet so the PC can throw away anything that arrives late or out of
 order — WiFi reorders more than you'd think, and a stale steering sample played after a fresh one
 is a visible twitch. `buttons` is a bit mask of the six centre buttons (bit 0 = button 3).
+`keys` is optional: a bit mask of the truck switches, in the order of `KEYS` in `pc/game_keys.py`.
 
 The PC advertises itself over Bonjour/mDNS as `_wheelbridge._udp`, which is how the phone finds
 it without you typing an IP. The receiver feeds each packet into **vJoy**, a virtual joystick

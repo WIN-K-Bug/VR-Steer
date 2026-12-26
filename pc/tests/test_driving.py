@@ -1,9 +1,11 @@
 """Input reaching the game, letting go of it, and who is allowed to drive."""
 
+import re
 import time
 import unittest
 
 import harness
+import game_keys
 import receiver
 
 
@@ -57,6 +59,60 @@ class Receiving(unittest.TestCase):
         self.assertEqual(self.rig.http("/offer", b'{"id":5,"sdp":"m=application"}')[0], 400)
 
 
+class TruckSwitches(unittest.TestCase):
+    ENGINE, HORN = (dict(game_keys.KEYS)[k] for k in ("engine", "horn"))
+
+    def setUp(self):
+        self.rig = harness.Rig()
+        harness.typed.clear()
+        harness.front["program"] = "eurotrucks2.exe"
+
+    def tearDown(self):
+        harness.front["program"] = ""
+        self.assertTrue(self.rig.close(), "did not stop cleanly")
+
+    def hold(self, mask, seconds=0.3):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.rig.udp_send(b'{"keys":%d}' % mask)
+            time.sleep(0.02)
+
+    def test_a_tap_is_one_press_long_enough_to_be_seen(self):
+        started = time.monotonic()
+        self.rig.udp_send(b'{"keys":1}')
+        self.rig.udp_send(b'{"keys":0}')
+        self.assertTrue(harness.wait_for(lambda: len(harness.typed) == 2, 2))
+        self.assertGreaterEqual(time.monotonic() - started, game_keys.MIN_HOLD)
+        self.hold(0)
+        self.assertEqual(harness.typed, [(self.ENGINE, True), (self.ENGINE, False)])
+
+    def test_nothing_is_typed_into_other_programs(self):
+        harness.front["program"] = "chrome.exe"
+        self.hold(game_keys.MASK)
+        harness.front["program"] = "eurotrucks2.exe"    # still held: not a new press
+        self.hold(game_keys.MASK)
+        self.assertEqual(harness.typed, [])
+
+    def test_leaving_the_game_lifts_the_key(self):
+        horn = 1 << [k for k, _ in game_keys.KEYS].index("horn")
+        self.hold(horn)
+        self.assertEqual(harness.typed, [(self.HORN, True)])
+        harness.front["program"] = "chrome.exe"
+        self.hold(horn)
+        self.assertEqual(harness.typed, [(self.HORN, True), (self.HORN, False)])
+
+    def test_a_silent_phone_lifts_the_key(self):
+        self.hold(1)
+        self.assertTrue(harness.wait_for(lambda: (self.ENGINE, False) in harness.typed, 2))
+
+    def test_the_phone_and_pc_agree_on_the_switches(self):
+        page = self.rig.http("/")[1].decode()
+        names = re.findall(r"'(\w+)'", re.search(r"const KEYS = \[(.*?)\];", page, re.S)[1])
+        self.assertEqual(names, [name for name, _ in game_keys.KEYS])
+        used = set(re.findall(r'data-key="(\w+)"', page)) | set(re.findall(r"^  \['(\w+)', '", page, re.M))
+        self.assertEqual(used & set(names), set(names), "a switch is missing from the page")
+
+
 class OneDriver(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.rig = harness.Rig()
@@ -75,6 +131,12 @@ class OneDriver(unittest.IsolatedAsyncioTestCase):
         self.assertIn(a.answer["build"].encode(), self.rig.http("/")[1])
         await a.drive(0.1)
         self.assertEqual(self.steering(), 0.1)
+        for program, answer in (("chrome.exe", "g0"), ("eurotrucks2.exe", "g1")):
+            harness.front["program"] = program
+            a.channel.send("g")                 # can the truck switches work?
+            await asyncio.sleep(0.2)
+            self.assertEqual(a.replies[-1], answer)
+        harness.front["program"] = ""
         self.assertEqual([await b.connect(), await c.connect()], [409, 409])
         self.assertFalse(await b.free())
 

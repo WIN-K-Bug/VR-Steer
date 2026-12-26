@@ -29,6 +29,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import game_keys
+
 # Tried in order. Windows (Hyper-V, WSL) reserves blocks of ports that can move at
 # every restart, on some PCs anywhere from 1024 up: 5443 was refused that way with
 # nothing using it. 443 is below those blocks; the others are for when it is taken.
@@ -309,6 +311,10 @@ class WebBridge:
                 if message.startswith("p"):     # latency probe: echo it back,
                     # or say that another phone took the wheel meanwhile
                     channel.send(message if self.seat.free_for(key) else "b")
+                    return
+                if message == "g":              # truck layout: can the
+                    # switches work, or is another window in front?
+                    channel.send("g1" if game_keys.game_in_front() else "g0")
                     return
                 if message == "q":              # page closed: next phone's turn
                     self.seat.release(key)

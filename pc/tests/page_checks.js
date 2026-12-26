@@ -1,6 +1,6 @@
 // Runs inside web/index.html. Finds inputs that could stay on by themselves.
 (async () => {
-  const el = k => document.querySelector(`[data-pedal=${k}],[data-gear=${k}]`), out = {};
+  const el = k => document.querySelector(`[data-pedal=${k}],[data-gear=${k}],[data-key=${k}]`), out = {};
   const pointer = (k, type, id, up = .9) => {
     const r = el(k).getBoundingClientRect(), across = rot % 180 !== 0;
     const at = { 0: [.5, 1 - up], 90: [up, .5], 180: [.5, up], 270: [1 - up, .5] }[rot];
@@ -42,6 +42,32 @@
     steer(20); const before = state.steering; steer(NaN); onTilt({ beta: undefined }); return before !== 0 && state.steering === before; });
   check('leaving the page goes straight ahead', () => {
     steer(30); goNeutral(); return state.steering === 0; });
+
+  // The truck layout.
+  pickLayout('race'); settings.lock = 33; save();
+  pickLayout('truck');
+  const bit = k => 1 << KEYS.indexOf(k);
+  const shown = [...document.querySelectorAll('#drive button, #drive .pedal')].filter(b => b.offsetParent);
+  check('truck layout shows only its own controls', () => !shown.some(b => b.closest('.race')) && shown.length === 23);
+  check('every truck switch is big enough and on screen', () => shown.every(b => {
+    const r = b.getBoundingClientRect(); return Math.min(r.width, r.height) >= 43 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
+  check('no two truck controls overlap', () => shown.every((a, i) => shown.slice(i + 1).every(b => {
+    const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    return p.right <= q.left + .5 || q.right <= p.left + .5 || p.bottom <= q.top + .5 || q.bottom <= p.top + .5; })));
+  check('a switch is sent while held', () => {
+    press('horn', 1, ['horn']); const on = state.keys === bit('horn'); lift('horn', 1, []); return on && state.keys === 0; });
+  check('indicating while braking keeps both', () => {
+    press('brake', 1, ['brake']); press('left', 2, ['brake', 'left']); const both = state.brake > .5 && state.keys === bit('left');
+    lift('left', 2, ['brake']); return both && state.brake > .5 && state.keys === 0; });
+  check('a stuck switch frees at the next touch', () => {
+    press('horn', 1, ['horn']); press('accel', 2, ['accel']); return state.keys === 0 && state.accel > .5; });
+  check('says when the game is not in front', () => {
+    gameInFront = false; press('engine', 1, ['engine']); gameInFront = true; return $('#status').textContent.includes('game'); });
+  check('each layout keeps its own steering feel', () => {
+    const truck = settings.lock; pickLayout('race'); const race = settings.lock; pickLayout('truck');
+    return truck === 60 && race === 33 && settings.lock === 60; });
+  check('the layout is remembered', () => localStorage.getItem('vrsteer-layout') === 'truck');
+  pickLayout('race');
 
   // A tilt sensor that stops reporting must not leave the car turning.
   DeviceOrientationEvent.requestPermission ??= async () => 'granted';

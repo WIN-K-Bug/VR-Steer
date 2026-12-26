@@ -22,6 +22,8 @@ import time
 
 from zeroconf import ServiceInfo, Zeroconf
 
+import game_keys
+
 # ---------------------------------------------------------------- settings --
 UDP_PORT = 5005                       # change this and the app follows along,
 SERVICE_TYPE = "_wheelbridge._udp.local."   # because the port is published in
@@ -842,6 +844,7 @@ def main(observer=None, stop_event=None) -> int:
     sock, zc, info, feed, ip, pc_name = endpoints
 
     observer.on_start(pc_name, ip, UDP_PORT, feed)
+    keys = game_keys.GameKeys()
     seat = Seat()
     presence = Presence(zc, info, ip, pc_name, observer, seat)
 
@@ -870,6 +873,7 @@ def main(observer=None, stop_event=None) -> int:
             # pulses, and drives the failsafe ramp. Runs on every pass,
             # including the idle ones, so none of that waits for a packet.
             feed.tick()
+            keys.tick()
 
             # If the driver has gone quiet for longer than the failsafe window,
             # ease the output back to neutral. Checked on every pass, not only
@@ -881,6 +885,7 @@ def main(observer=None, stop_event=None) -> int:
                 and time.monotonic() - last_packet > SIGNAL_TIMEOUT
             ):
                 feed.fade_to_neutral()
+                keys.release()
                 signal_lost = True
                 hz = 0.0
                 # The phone may come back with a fresh counter (app restarted);
@@ -954,6 +959,7 @@ def main(observer=None, stop_event=None) -> int:
                 accel = max(0.0, min(1.0, values[1]))
                 brake = max(0.0, min(1.0, values[2]))
                 buttons = int(msg.get("buttons", 0)) & EXTRA_BUTTON_MASK
+                switches = int(msg.get("keys", 0))
             except (TypeError, ValueError, OverflowError):
                 # OverflowError: json accepts Infinity, int() does not.
                 bad_packet(
@@ -974,6 +980,7 @@ def main(observer=None, stop_event=None) -> int:
             last_packet = time.monotonic()
 
             feed.update(steering, accel, brake, gear_up, gear_down, buttons)
+            keys.update(switches)
 
             packets += 1
             window_count += 1
@@ -992,6 +999,7 @@ def main(observer=None, stop_event=None) -> int:
     except KeyboardInterrupt:
         observer.on_stop()
     finally:
+        keys.release()
         feed.close()
         presence.close()
         sock.close()
