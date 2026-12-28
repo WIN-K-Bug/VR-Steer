@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.snapshotFlow
@@ -82,6 +83,12 @@ internal fun WheelScreen(
                 c.gearUp, c.gearDown, c.buttons,
             )
         }
+    }
+
+    // Opening Settings removes this screen even with a finger on a pedal, and
+    // the client goes on sending whatever it was last given.
+    DisposableEffect(client) {
+        onDispose { client.setControls(0.0, 0.0, 0.0, false, false, 0) }
     }
 
     Row(

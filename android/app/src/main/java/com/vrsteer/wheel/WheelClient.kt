@@ -6,11 +6,13 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -40,10 +42,13 @@ class WheelClient(
 
     companion object {
         const val SERVICE_TYPE = "_wheelbridge._udp"
-        // 100Hz rather than 60: the send timer quantises input, so this is
-        // ~10ms of worst-case delay instead of ~17ms. At ~90 bytes a packet
-        // that is still only about 9 KB/s.
+        // The rate while nothing changes, which keeps the receiver's failsafe
+        // fed. A change is sent at once rather than waiting for the next tick,
+        // which would add up to 10ms to every input.
         const val SEND_HZ = 100L
+        /** Shortest gap between packets, so a burst of touch events cannot
+         *  flood the radio. */
+        private const val MIN_GAP_MS = 3L
         /** Number of extra held buttons carried in the mask. */
         const val EXTRA_BUTTON_COUNT = 6
         /**
@@ -93,6 +98,10 @@ class WheelClient(
     @Volatile private var host: InetAddress? = null
     @Volatile private var port: Int = 0
     @Volatile private var isStarted = false
+
+    /** Wakes the send loop. Conflated: many changes, one wake-up, and the loop
+     *  always reads the latest values. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var sendJob: Job? = null
@@ -151,6 +160,7 @@ class WheelClient(
             runCatching { nsdManager.stopServiceDiscovery(it) }
         }
         discoveryListener = null
+        synchronized(resolveLock) { pendingResolves.clear() }
         host = null
         _status.value = Status.Disconnected
     }
@@ -194,13 +204,18 @@ class WheelClient(
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
-                _status.value = Status.Disconnected
+                // Deliberately does not touch the status. stop() already sets
+                // Disconnected itself; otherwise this is the watchdog
+                // restarting discovery, and packets may well be flowing to
+                // the cached address the whole time.
+                Log.i(TAG, "mDNS discovery stopped")
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 if (!isStarted) return
                 Log.e(TAG, "discovery start failed: $errorCode")
-                _status.value = Status.Disconnected
+                // Only a real outage if there is no address to stream to.
+                if (host == null) _status.value = Status.Disconnected
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -231,8 +246,14 @@ class WheelClient(
         @Suppress("DEPRECATION")   // registerServiceInfoCallback is API 34+; this
                                    // still works there and we support API 24+.
         nsdManager.resolveService(next, object : NsdManager.ResolveListener {
+            // Both callbacks must reach resolveNext() even after stop(): it is
+            // what clears resolveInProgress. Returning early left the flag set,
+            // and every later resolve was queued behind one that had finished.
             override fun onServiceResolved(info: NsdServiceInfo) {
-                if (!isStarted) return
+                if (!isStarted) {
+                    resolveNext()
+                    return
+                }
                 host = info.host
                 port = info.port
                 resume = null
@@ -248,7 +269,6 @@ class WheelClient(
             }
 
             override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                if (!isStarted) return
                 Log.e(TAG, "resolve failed for ${info.serviceName}: $errorCode")
                 resolveNext()
             }
@@ -259,7 +279,7 @@ class WheelClient(
 
     /**
      * Called from the UI whenever tilt, a pedal or a button changes. Cheap on
-     * purpose: the send loop below runs at its own fixed rate regardless.
+     * purpose: it only wakes the send loop, which does the network work.
      *
      * accel and brake are 0.0 (released) .. 1.0 (floored). The gear flags are
      * true while the paddle is held; the receiver shifts on the press edge, so
@@ -281,6 +301,7 @@ class WheelClient(
         this.gearUp = gearUp
         this.gearDown = gearDown
         this.extraButtons = extraButtons and EXTRA_MASK
+        wake.trySend(Unit)
     }
 
     private fun startSending(scope: CoroutineScope) {
@@ -353,7 +374,8 @@ class WheelClient(
                             }
                         }
                     }
-                    delay(intervalMs)
+                    delay(MIN_GAP_MS)
+                    withTimeoutOrNull(intervalMs - MIN_GAP_MS) { wake.receive() }
                 }
             } finally {
                 socket.close()

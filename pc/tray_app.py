@@ -69,6 +69,7 @@ try:
     import pystray
     from PIL import Image, ImageDraw
 
+    import connect_page
     import receiver
 except BaseException as exc:                       # noqa: BLE001 - deliberate
     _raw_log(f"FATAL: could not import dependencies: {exc!r}")
@@ -275,8 +276,9 @@ class TrayObserver:
     """Same interface receiver.ConsoleObserver implements -- the loop can't
     tell the difference."""
 
-    def __init__(self, state, log, notifier):
+    def __init__(self, state, log, notifier, page):
         self.state = state
+        self.page = page
         self.log = log
         self.notifier = notifier
         self._last_heartbeat = 0.0
@@ -301,6 +303,21 @@ class TrayObserver:
             self.state.set(last_error="vJoy unavailable")
             self.log.write("!! " + message)
             self.notifier(message, "vJoy unavailable")
+
+    def on_web(self, url, message):
+        previous = self.page.phone_url
+        self.page.set_phone_url(url)
+        self.log.write(message)
+        # Phones cannot follow the PC to another network by themselves.
+        if url and previous and url != previous and "//127." not in previous:
+            self.notifier("Phones need the new code. Click the steering wheel "
+                          "icon to show it.", "This PC changed networks")
+
+    def on_phone(self, stage, phone):
+        self.page.progress.update(stage, phone)
+
+    def on_players(self, players):
+        self.page.players = players
 
     def on_error(self, message):
         self.log.write(message)
@@ -349,6 +366,9 @@ class TrayObserver:
         self.state.set(vjoy=description, last_error=None, tone="live")
         self.notifier(message, f"{APP_NAME} recovered")
 
+    def on_network(self, message):
+        self.log.write(message)
+
     def on_peer(self, addr):
         self.state.set(connection=f"phone connected ({addr[0]})", tone="live")
         self.log.write(f"phone connected from {addr[0]}:{addr[1]}")
@@ -369,7 +389,10 @@ class TrayObserver:
     def on_sample(self, steering, accel, brake, axes, hz, packets, gear="--",
                   buttons=0, stale=0):
         self.state.set(steering=steering, accel=accel, brake=brake,
-                       hz=hz, packets=packets, tone="live")
+                       hz=hz, packets=packets,
+                       # Green has to mean the game is getting input. Packets
+                       # arriving with no vJoy device is not that.
+                       tone="live" if axes is not None else "error")
         now = time.monotonic()
         if now - self._last_heartbeat >= HEARTBEAT_SECONDS:
             self._last_heartbeat = now
@@ -409,6 +432,9 @@ def main():
         other = instance.holder_pid()
         who = f" (pid {other})" if other else ""
         _raw_log(f"another instance is already running{who} -- exiting")
+        # Whoever opened WheelBridge again wanted something from it, and the
+        # tray icon is easy to miss: show them how to connect.
+        connect_page.open_running_page()
         return 0
 
     log = Logger(LOG_PATH)
@@ -426,10 +452,23 @@ def main():
         except Exception:
             log.write(f"(could not show notification: {title})")
 
-    observer = TrayObserver(state, log, notify)
+    page = connect_page.ConnectPage(receiver.local_ip)
+    try:
+        page.start()
+    except Exception as exc:
+        log.write(f"no connect page: {exc!r}")
+
+    observer = TrayObserver(state, log, notify, page)
 
     def on_show_status(icon, _item):
         notify(state.summary(), f"{APP_NAME} status")
+
+    def on_connect_phone(icon, _item):
+        try:
+            page.open()
+        except Exception as exc:
+            log.write(f"could not open the connect page: {exc!r}")
+            notify("Could not open the connect page. See the log file.")
 
     def on_open_log(icon, _item):
         try:
@@ -448,7 +487,9 @@ def main():
         pystray.MenuItem(lambda _i: state.activity_line(), None, enabled=False),
         pystray.MenuItem(lambda _i: state.vjoy_line(), None, enabled=False),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Show status notification", on_show_status, default=True),
+        # default: also what a plain click on the icon does.
+        pystray.MenuItem("Connect a phone (QR code)", on_connect_phone, default=True),
+        pystray.MenuItem("Show status notification", on_show_status),
         pystray.MenuItem("Open log file", on_open_log),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit", on_quit),
@@ -458,12 +499,20 @@ def main():
     icon_holder["icon"] = icon
 
     def run_receiver():
-        try:
-            code = receiver.main(observer=observer, stop_event=stop_event)
-        except Exception as exc:
-            log.write(f"receiver crashed: {exc!r}")
-            notify(f"Receiver stopped unexpectedly: {exc}", f"{APP_NAME} crashed")
-            code = 1
+        while True:
+            started = time.monotonic()
+            try:
+                code = receiver.main(observer=observer, stop_event=stop_event)
+                break
+            except Exception as exc:
+                log.write("receiver crashed: " + traceback.format_exc())
+                # Start over rather than leave the driver without a wheel,
+                # unless it dies straight away every time.
+                if stop_event.is_set() or time.monotonic() - started < 10:
+                    notify(f"Receiver stopped unexpectedly: {exc}", f"{APP_NAME} crashed")
+                    code = 1
+                    break
+                stop_event.wait(1)
         if code != 0 and not stop_event.is_set():
             # Startup failure (port busy, most likely). The balloon is already
             # up; give it a moment to be seen, then close the tray rather than
@@ -477,7 +526,7 @@ def main():
                 pass
 
     def refresh_ui():
-        last_tone = None
+        last_tone = last_menu = None
         while not stop_event.is_set():
             snap = state.snapshot()
             if snap["tone"] != last_tone:
@@ -486,21 +535,37 @@ def main():
                     icon.icon = make_image(last_tone)
                 except Exception:
                     pass
+            # Windows shows the menu as it was last built, so without this its
+            # status lines stay as they were at startup. Only on a change,
+            # because rebuilding closes a menu that is open.
+            menu_state = (snap["connection"], snap["vjoy"])
+            if menu_state != last_menu:
+                last_menu = menu_state
+                try:
+                    icon.update_menu()
+                except Exception:
+                    pass
             try:
                 icon.title = f"{APP_NAME} - {snap['connection']}"
             except Exception:
                 pass
             time.sleep(1.0)
 
+    receiver_thread = threading.Thread(target=run_receiver, daemon=True)
+
     def setup(icon):
         icon.visible = True
-        threading.Thread(target=run_receiver, daemon=True).start()
+        receiver_thread.start()
         threading.Thread(target=refresh_ui, daemon=True).start()
 
     try:
         icon.run(setup=setup)
     finally:
         stop_event.set()
+        # Let the receiver centre the axes and release the buttons. As a daemon
+        # thread it would otherwise be killed with the last input still held.
+        if receiver_thread.is_alive():
+            receiver_thread.join(timeout=8)
         instance.release()
         log.write(f"--- {APP_NAME} exited ---")
     return 0

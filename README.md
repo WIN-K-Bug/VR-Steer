@@ -47,14 +47,26 @@ When it's running you'll see a tray icon. That's it — no terminal, no configur
 [latest release](https://github.com/WIN-K-Bug/VR-Steer/releases/latest) and install it.
 You'll need to allow "install from unknown sources" the first time.
 
-*(iOS: source is included but needs a Mac and Xcode to build — see [below](#ios).)*
+**iPhone, or any phone with a browser** — nothing to install:
+
+1. Open **WheelBridge** from the Start menu (or click its tray icon). The page that appears shows a
+   QR code for the WiFi you're on now, and follows the phone's progress. Scan it with the camera.
+2. The first time, the phone's browser warns that the connection is not private, because your PC
+   made its own certificate. The page you scanned shows which buttons to tap for that browser.
+3. Lock screen rotation (**Portrait Orientation Lock** on iPhone), tap **Start driving** and allow
+   motion access. Hold the phone sideways with its top edge on your left.
+
+Changed phone or WiFi? Open WheelBridge again and scan the new code.
+
+If Windows Firewall asks about WheelBridge, allow it on **Private** networks. The number in the
+status pill is the round trip to your PC and back.
 
 ### 3. Drive
 
 1. Put the **phone and PC on the same WiFi network**.
 2. Open the app. It finds your PC automatically — the status pill turns green and says
    *Connected to YOUR-PC*.
-3. Hold the phone like a wheel and tap **Center Steering** to set your neutral position.
+3. Hold the phone like a wheel and tap **Center** to set your neutral position.
 4. In your game's controller settings, map the axes and buttons (see the table below).
 
 ---
@@ -81,6 +93,44 @@ like a real pedal. That's what gives you partial throttle and trail braking, rat
 on/off.
 
 The paddles are momentary: **one press is one gear change**, no matter how long you hold.
+
+### Truck layout (phone web page)
+
+Pick **Truck** on the start page, or in Settings, for Euro Truck Simulator 2 and American Truck
+Simulator. Steering, pedals and the gear buttons use vJoy exactly as above. Everything else presses
+the game's own default key, so there is nothing to bind:
+
+| On the phone | Key | On the phone | Key |
+|---|---|---|---|
+| Left / right indicator | `[` `]` | Lights / High beam | `L` `K` |
+| Horn (wheel hub) / Air horn | `H` `N` | Hazards / Wipers | `F` `P` |
+| Retarder − / + | `'` `;` | Cruise | `C` |
+| Engine / Park brake | `E` `Space` | Camera (next) | `9` |
+| Trailer / Use or rest | `T` `Enter` | Map | `M` |
+
+The switches only work while the game is the window in front, so they can never type into another
+program; the phone says so if you press one too early. If you changed these keys in the game,
+change them back or edit `KEYS` in `pc/game_keys.py`. Truck keeps its own steering feel, slower
+than Racing by default.
+
+### Football layout, up to four phones (phone web page)
+
+Pick **Football** for EA SPORTS FC 26 or any other game that takes Xbox controllers. Each phone is a
+controller of its own, so friends can scan the same QR code and play together on one PC. The phone
+and the *Connect a phone* page both show who is which player.
+
+| On the phone | Xbox | On the phone | Xbox |
+|---|---|---|---|
+| Move (stick appears under the thumb) | Left stick | Pass / Contain | `A` |
+| Push past the ring, or **Sprint** | `RT` | Shoot / Tackle | `B` |
+| Shield / Jockey | `LT` | Cross / Slide | `X` |
+| Send run / Switch | `LB` | Through / Keeper | `Y` |
+| Finesse / 2nd press | `RB` | Skills | Right stick |
+
+This needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver on the PC, not
+vJoy. A locked phone keeps its controller for two minutes, so the game is not interrupted. A phone
+whose page is closed gives its place up after 20 seconds, or at once if someone is waiting. EA does
+not say whether its anti-cheat accepts virtual controllers, so prefer offline Kick Off.
 
 The six centre buttons are **held**, like the buttons on a real wheel: down while your thumb is
 on them, up when it lifts. The labels are just the assignments most people reach for first —
@@ -137,6 +187,12 @@ phone hotspot — a hotspot's power-saving is aggressive and it's not built for 
 Also set the app to **Unrestricted** battery usage (Settings → Apps → VR-Steer → Battery) so
 Android doesn't throttle it.
 
+**Two phones are open at once**
+
+First come, first served. The first phone keeps the wheel until it disconnects: at once when its web
+page is closed, or after 5 seconds of silence. A second phone in the browser says so and offers the
+wheel when it is free. The Android app can't show this yet, so it says *Connected* but is ignored.
+
 **Where are the logs?**
 
 `%LOCALAPPDATA%\VR-Steer\wheelbridge.log` — or right-click the tray icon → *Open log file*. It
@@ -185,7 +241,9 @@ cd android
 Requires Android 7.0 (API 24) or newer. The app is locked to landscape.
 
 <a name="ios"></a>
-### iOS app
+### Native iOS app
+
+You don't need this to use an iPhone; the Safari version above covers that.
 
 Swift sources are in `ios/VRSteer/`, but this client has **never been compiled or tested** — it
 was written without a Mac available. Treat it as a starting point rather than a working app.
@@ -213,12 +271,13 @@ The phone reads its orientation sensor at 100 Hz, converts the tilt to a steerin
 
 ```json
 {"steering": -0.42, "accel": 0.73, "brake": 0.0, "gear_up": false, "gear_down": false,
- "seq": 1234, "buttons": 5}
+ "seq": 1234, "buttons": 5, "keys": 0}
 ```
 
 `seq` counts up by one per packet so the PC can throw away anything that arrives late or out of
 order — WiFi reorders more than you'd think, and a stale steering sample played after a fresh one
 is a visible twitch. `buttons` is a bit mask of the six centre buttons (bit 0 = button 3).
+`keys` is optional: a bit mask of the truck switches, in the order of `KEYS` in `pc/game_keys.py`.
 
 The PC advertises itself over Bonjour/mDNS as `_wheelbridge._udp`, which is how the phone finds
 it without you typing an IP. The receiver feeds each packet into **vJoy**, a virtual joystick
@@ -245,6 +304,7 @@ The details, and why each of those exists, are in
 | Path | What's in it |
 |---|---|
 | `pc/` | The receiver — Bonjour advertising, UDP listener, vJoy feed, tray app |
+| `pc/web_bridge.py`, `pc/web/` | The iPhone web app, and the WebRTC link that feeds it into the receiver |
 | `android/` | Android client (Kotlin + Jetpack Compose) |
 | `ios/` | iOS client (SwiftUI, unbuilt) |
 | `installer/` | Inno Setup script for the one-click installer |
@@ -256,9 +316,10 @@ The details, and why each of those exists, are in
 ## Requirements
 
 - **Windows** PC (the receiver and vJoy are Windows-only)
+- **ViGEmBus** driver, only for the football layout
 - **vJoy** driver — bundled with the installer, or
   [download separately](https://sourceforge.net/projects/vjoystick/)
-- **Android 7.0+** phone with a gyroscope, on the same WiFi as the PC
+- **Android 7.0+** phone with a gyroscope, or an **iPhone**, on the same WiFi as the PC
 - Python 3.10+ and Android Studio, *only* if building from source
 
 ---

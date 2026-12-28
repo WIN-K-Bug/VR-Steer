@@ -8,7 +8,7 @@ need any of this to *use* VR-Steer — see the [README](../README.md) for that.
 ## Running the receiver automatically (no terminal)
 
 This is the manual/development path; the installer above does all of it for
-you. [pc/tray_app.py](pc/tray_app.py) runs the same `receiver.py` loop with no
+you. [pc/tray_app.py](../pc/tray_app.py) runs the same `receiver.py` loop with no
 console window — a tray icon instead, plus a log file and balloon notifications
 for errors. The Bonjour advertising, UDP listening, vJoy feed, 0.5s failsafe and
 busy-port handling are all unchanged; only where the output goes is different.
@@ -16,12 +16,11 @@ busy-port handling are all unchanged; only where the output goes is different.
 **Build the exe:**
 
 ```powershell
-pip install -r pc
-equirements.txt
-python pcuild_exe.py
+pip install -r pc\requirements.txt
+python pc\build_exe.py
 ```
 
-Produces `pc\dist\WheelBridge.exe` (~24 MB, no Python needed to run it).
+Produces `pc\dist\WheelBridge.exe` (~46 MB, no Python needed to run it).
 Double-click it once to confirm a tray icon appears.
 
 **Install auto-start:**
@@ -70,7 +69,7 @@ autostart failure left nothing at all to diagnose. Now:
   but past that the receiver comes up in print-only mode as it always did,
   rather than waiting forever for a driver that may not be installed.
 
-All constants are at the top of [pc/receiver.py](pc/receiver.py). The 0.5s
+All constants are at the top of [pc/receiver.py](../pc/receiver.py). The 0.5s
 data-dropout failsafe is untouched — that's runtime behaviour, not startup.
 
 ### vJoy recovers for the whole session
@@ -112,9 +111,8 @@ Task Manager kill leaves nothing stale behind and the next launch starts
 cleanly. The `wheelbridge.pid` file beside the log is advisory only — it exists
 so the log can name the holder, and never decides anything.
 
-This applies to `WheelBridge.exe`. Running `python pc
-eceiver.py` by hand is
-unaffected: it's a visible console you can Ctrl+C, not something that can pile
+This applies to `WheelBridge.exe`. Running `python pc\receiver.py` by hand
+is unaffected: it's a visible console you can Ctrl+C, not something that can pile
 up invisibly.
 
 ### Where errors go now
@@ -226,6 +224,42 @@ find and disable later.
   probed via `GetVJDButtonNumber`, an unreadable count means assume none,
   and a refusal at any point drops just that button for the session
   (`_forget_missing_button`) rather than reporting a dead device.
+- **The iPhone web app uses WebRTC, not WebSockets.** A browser cannot send
+  UDP, and a WebSocket is TCP: one lost WiFi packet stalls everything behind
+  it. `web_bridge.py` accepts an unordered data channel with zero retransmits
+  and forwards each message unchanged to the receiver's own UDP port, so
+  sequence checks, shifter pulses and the failsafe exist once. Each connection
+  gets its own forwarding socket; with a shared one, a reloaded page restarts
+  `seq` at 1 and gets discarded as stale. The page sends from inside the
+  sensor and touch events rather than on a timer, and draws afterwards.
+- **The web UI is pinned to the phone's body.** Safari can rotate the page
+  mid-corner and a page cannot stop it, so `layout()` counter-rotates: nothing
+  moves under your thumbs and the steering sign stays constant.
+- **One driver at a time.** The loop used to obey whichever packet came last,
+  so two open phones made the car flick between them. `Seat` makes it first
+  come, first served across the web app and the Android app. The driver keeps
+  the wheel until `SEAT_HOLD_SECONDS` of silence, which is longer than the
+  failsafe so a WiFi blip does not cost them the wheel; closing the web page
+  sends `"q"` and frees it at once. Later phones get a 409, poll `/seat/<id>`
+  and must tap to take over, so a phone lying on a table never does.
+- **The PC's address is watched, not read once.** Started at login before WiFi
+  is up, the receiver used to advertise 127.0.0.1 until restarted. `Presence`
+  re-registers Bonjour and moves the web app whenever the address changes.
+- **One certificate for every network** (`web-cert.pem`). Phones accept the
+  certificate itself, so replacing it brings the warning back and cuts off open
+  pages. It is kept when the address changes, even though it names the old one.
+- **Connecting is guided on both devices.** The QR code opens `web/hello.html`
+  over plain http, which needs no certificate, so it can explain the warning
+  before the phone meets it, in that browser's own words. It skips itself when
+  a fetch of `/ok` shows the certificate was already accepted. Meanwhile
+  `connect_page.py` serves `web/connect.html` on 127.0.0.1 with the current
+  code and the phone's progress. Launching the exe while it is running opens
+  that page.
+- **The web app prefers port 443.** Windows reserves blocks of ports that move
+  between restarts, on some PCs anywhere from 1024 up, and refused 5443 that
+  way. `HTTPS_PORTS` lists the fallbacks.
+- **`pyopenssl<26.5`:** with 26.5.1 aiortc's DTLS handshake never completes;
+  25.1, 25.3 and 26.4 all work. Retest before lifting the pin.
 - **Haptics** go through `View.performHapticFeedback`, not the Vibrator
   service: no `VIBRATE` permission, and the phone's own touch-feedback
   setting is respected. Shifts and connection changes use `CONFIRM` /
@@ -318,10 +352,9 @@ has not been compiled):
 
 **Not verified:** `VRSteer-Setup.exe` has never been compiled or run — Inno
 Setup isn't installed on this machine, so the `.iss` has had static review but
-no compiler pass. Neither phone client has ever been compiled — no Mac for the
-Swift, and the Kotlin was written but not built here (Android Studio does that
-on your machine). Nothing has been driven by an actual phone; the PC half was
-exercised with synthetic UDP senders. The auto-start shortcut was not installed
+no compiler pass. The Swift client has never been compiled — no Mac. The iPhone
+web app has steered a game from a real phone on one WiFi network; pedals,
+buttons, long sessions and two real phones at once have not been tried. The auto-start shortcut was not installed
 on this machine — that's yours to run and reboot-test.
 
 **Testing gotcha for future harnesses:** `winmm.joyGetPosEx` returns default

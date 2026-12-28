@@ -4,3 +4,8 @@ pystray>=0.19
 pillow>=10.0
 pyinstaller>=6.0
 pywin32>=306
+aiortc>=1.15,<2
+# aiortc cannot complete a connection with 26.5 (the handshake stalls).
+pyopenssl<26.5
+cryptography>=42
+segno>=1.6

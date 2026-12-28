@@ -50,6 +50,7 @@ def main():
         "--windowed",                     # no console window
         "--name", NAME,
         "--add-data", f"{dll}{os.pathsep}{dll_dest}",
+        "--add-data", f"{os.path.join(HERE, 'web')}{os.pathsep}web",
         # pystray and zeroconf pick their backends at runtime, so PyInstaller's
         # static analysis misses them.
         "--hidden-import", "pystray._win32",

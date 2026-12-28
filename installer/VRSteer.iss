@@ -74,6 +74,9 @@ Filename: "{app}\{#ExeName}"; \
 ; left orphaned behind the uninstaller.
 Type: files;      Name: "{app}\wheelbridge.log"
 Type: files;      Name: "{app}\wheelbridge.log.1"
+Type: files;      Name: "{app}\web-cert*.pem"
+Type: files;      Name: "{app}\wheelbridge.pid"
+Type: files;      Name: "{app}\connect-page.txt"
 Type: dirifempty; Name: "{app}"
 
 [Code]
