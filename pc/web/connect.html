@@ -28,6 +28,12 @@ li.done::before { border-color:var(--green); background:var(--green)
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2304220f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E"); }
 li:not(.now) span { display:none; }
 @keyframes pulse { from { box-shadow:0 0 0 0 rgba(34,211,238,.35); } to { box-shadow:0 0 0 8px rgba(34,211,238,.08); } }
+#players { grid-column:1/-1; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+#players div { --c:#38bdf8; padding:14px 16px; border-radius:16px; border:2px dashed var(--line); color:var(--dim); line-height:1.3; }
+#players div:nth-child(2) { --c:#fb7185; } #players div:nth-child(3) { --c:#facc15; } #players div:nth-child(4) { --c:#c084fc; }
+#players b { display:block; font-size:20px; }
+#players .in { border:2px solid var(--c); background:color-mix(in srgb,var(--c) 14%,transparent); color:var(--text); }
+#players .in b { color:var(--c); }
 details { grid-column:1/-1; color:var(--dim); border-top:1px solid var(--line); padding-top:18px; }
 summary { cursor:pointer; color:var(--text); font-weight:600; }
 details ul { padding-left:1.2em; margin-top:10px; display:grid; gap:6px; }
@@ -43,6 +49,7 @@ details ul { padding-left:1.2em; margin-top:10px; display:grid; gap:6px; }
 <body>
 <main id="steps" hidden>
   <h1>Connect a phone</h1>
+  <div id="players" role="status" hidden></div>
   <div>
     <div id="code"></div>
     <div id="typed">Can't scan? Type this in the phone's browser:<b></b></div>
@@ -50,7 +57,7 @@ details ul { padding-left:1.2em; margin-top:10px; display:grid; gap:6px; }
   <ol aria-live="polite">
     <li><div><b id="wifi"></b><span>Then point the phone's camera at the code and tap the link.</span></div></li>
     <li><div><b>Follow the steps on the phone</b><span>We can see your phone. It shows which buttons to tap.</span></div></li>
-    <li><div><b>Tap Start driving</b><span>Almost there. Allow motion access if the phone asks.</span></div></li>
+    <li><div><b>Pick a layout and tap Start</b><span>Almost there. Allow motion access if the phone asks.</span></div></li>
   </ol>
   <details>
     <summary>Nothing happens when I scan</summary>
@@ -74,6 +81,9 @@ const MESSAGES = {
 const ORDER = ['waiting', 'found', 'opened'];
 let shownQr = '';
 function show(s) {
+  // While friends join, the code has to stay up for the next one.
+  const players = s.players || [];
+  if (players.length && s.stage === 'connected') s.stage = 'waiting';
   const message = MESSAGES[s.stage];
   $('#message').hidden = !message;
   $('#steps').hidden = !!message;
@@ -84,6 +94,10 @@ function show(s) {
     $('#message').dataset.tone = tone;
     return;
   }
+  $('#steps h1').textContent = !players.length ? 'Connect a phone' : players.length < 4 ? 'Friends: scan to join' : 'All four players are in';
+  $('#players').hidden = !players.length;
+  const seats = [1, 2, 3, 4].map(n => players.includes(n) ? `<div class="in"><b>Player ${n}</b>Ready</div>` : `<div><b>Player ${n}</b>Open</div>`).join('');
+  if ($('#players').innerHTML !== seats) $('#players').innerHTML = seats;
   if (s.qr !== shownQr) { shownQr = s.qr; $('#code').innerHTML = s.qr; }   // our own SVG
   $('#typed b').textContent = s.url.replace('http://', '');
   const wifi = s.wifi ? `Put the phone on ${s.wifi}` : 'Put the phone on the same network';

@@ -95,6 +95,7 @@ class ConnectPage:
     def __init__(self, local_ip):
         self._local_ip = local_ip           # receiver.local_ip
         self.progress = Progress()
+        self.players = []                   # football: the numbers of who is in
         self.phone_url = None               # what the QR code holds
         self.url = None                     # this page's own address
         self._qr = (None, "")
@@ -130,7 +131,8 @@ class ConnectPage:
         if url is None or f"//{ip}" not in url:
             return {"stage": "starting"}    # still moving to this network
         return {"stage": self.progress.stage(), "url": url,
-                "qr": self._qr_for(url), "wifi": self._wifi_now()}
+                "qr": self._qr_for(url), "wifi": self._wifi_now(),
+                "players": self.players}
 
     def _qr_for(self, url):
         if self._qr[0] != url:

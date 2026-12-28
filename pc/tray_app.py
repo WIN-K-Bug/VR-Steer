@@ -316,6 +316,9 @@ class TrayObserver:
     def on_phone(self, stage, phone):
         self.page.progress.update(stage, phone)
 
+    def on_players(self, players):
+        self.page.players = players
+
     def on_error(self, message):
         self.log.write(message)
         first = str(message).splitlines()[0] if message else "unknown error"

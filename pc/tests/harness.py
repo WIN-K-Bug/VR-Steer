@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import connect_page  # noqa: E402
 import game_keys  # noqa: E402
+import pads  # noqa: E402
 import receiver  # noqa: E402
 import web_bridge  # noqa: E402
 
@@ -31,6 +32,29 @@ game_keys.send_key = lambda scan, down: typed.append((scan, down))
 game_keys.front_program = lambda: front["program"]
 game_keys.FRONT_CACHE = 0
 
+
+
+class FakePad:
+    """Stands in for an Xbox controller, so tests need no driver and never
+    press anything in a running game."""
+    plugged, driver = [], True
+
+    def __init__(self):
+        if not FakePad.driver:
+            raise pads.NoDriver("not installed")
+        self.now, self.seen = None, []
+        FakePad.plugged.append(self)
+
+    def send(self, state):
+        self.now = state
+        self.seen.append(state)
+
+    def close(self):
+        if self in FakePad.plugged:
+            FakePad.plugged.remove(self)
+
+
+pads.XboxPad = FakePad
 TLS = ssl._create_unverified_context()
 
 
@@ -99,6 +123,7 @@ class FakeSocket(socket.socket):
 class Observer(receiver.ConsoleObserver):
     def __init__(self):
         self.url, self.log, self.bad, self.stages = None, [], [], []
+        self.players = []
 
     def on_start(self, *a): pass
     def on_sample(self, *a, **k): pass
@@ -106,6 +131,7 @@ class Observer(receiver.ConsoleObserver):
     def on_signal_lost(self): pass
     def on_signal_back(self): pass
     def on_web(self, url, message): self.url = url; self.log.append(message)
+    def on_players(self, players): self.players = players
     def on_network(self, message): self.log.append(message)
     def on_bad_packet(self, message): self.bad.append(message)
 
@@ -123,8 +149,8 @@ class Rig:
             "UDP_PORT", "open_with_retries", "Zeroconf", "advertise", "local_ip",
             "NETWORK_CHECK_INTERVAL")}
         self._defaults = web_bridge.WebBridge.__init__.__defaults__
-        # https_ports, log, http_ports, progress
-        web_bridge.WebBridge.__init__.__defaults__ = ((self.https,), None, (), None)
+        # https_ports, log, http_ports, progress, on_players
+        web_bridge.WebBridge.__init__.__defaults__ = ((self.https,), None, (), None, None)
         receiver.UDP_PORT = self.udp
         receiver.NETWORK_CHECK_INTERVAL = 0.3
         receiver.Zeroconf, receiver.advertise = _Ignore, lambda *a: None
@@ -155,7 +181,8 @@ class Rig:
 class Phone:
     """A phone with the web app open, down to the WebRTC connection."""
 
-    def __init__(self, rig, name):
+    def __init__(self, rig, name, pad=False):
+        self.pad, self.state = pad, None
         self.rig, self.id = rig, (name * 12)[:12]
         self.steering, self.driving, self.replies, self.task = 0.0, False, [], None
 
@@ -167,7 +194,8 @@ class Phone:
         is_open = asyncio.Event()
         self.channel.on("open", is_open.set)
         await self.pc.setLocalDescription(await self.pc.createOffer())
-        body = json.dumps({"id": self.id, "sdp": self.pc.localDescription.sdp}).encode()
+        body = json.dumps({"id": self.id, "pad": self.pad,
+                           "sdp": self.pc.localDescription.sdp}).encode()
         status, reply = await asyncio.to_thread(self.rig.http, "/offer", body)
         if status != 200:
             await self.pc.close()
@@ -188,8 +216,16 @@ class Phone:
         seq = 0
         while self.driving:
             seq += 1
-            self.channel.send(json.dumps({"steering": self.steering, "seq": seq}))
+            self.channel.send("x%d,%s" % (seq, ",".join(map(str, self.state))) if self.pad
+                              else json.dumps({"steering": self.steering, "seq": seq}))
             await asyncio.sleep(0.02)
+
+    async def play(self, *state):
+        """Hold these football controls: see pads.parse."""
+        self.state, self.driving = state, True
+        if self.task is None or self.task.done():
+            self.task = asyncio.ensure_future(self._send())
+        await asyncio.sleep(0.2)
 
     async def silent(self):
         self.driving = False
@@ -202,5 +238,5 @@ class Phone:
         await asyncio.sleep(0.2)
 
     async def free(self):
-        _, reply = await asyncio.to_thread(self.rig.http, "/seat/" + self.id)
+        _, reply = await asyncio.to_thread(self.rig.http, "/seat/" + self.id + ("?pad" if self.pad else ""))
         return json.loads(reply)["free"]

@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import game_keys
+import pads
 
 # Tried in order. Windows (Hyper-V, WSL) reserves blocks of ports that can move at
 # every restart, on some PCs anywhere from 1024 up: 5443 was refused that way with
@@ -131,7 +132,8 @@ def reveal_candidates(sdp: str, client_ip: str) -> str:
 
 
 class Busy(Exception):
-    """Another phone has the wheel."""
+    """No place for this phone now. Says why: "wheel" when another phone is
+    driving, "full" or "driver" for the football layout (see pads.Players)."""
 
 
 def seat_key(page_id) -> str:
@@ -146,7 +148,7 @@ class WebBridge:
 
     def __init__(self, ip: str, pc_name: str, udp_port: int, on_status, seat,
                  https_ports=HTTPS_PORTS, log=None, http_ports=HTTP_PORTS,
-                 progress=None):
+                 progress=None, on_players=None):
         self.ip = ip
         self.host = f"{pc_name}.local"
         self.udp_port = udp_port
@@ -156,6 +158,7 @@ class WebBridge:
         self.seat = seat                    # receiver.Seat: who is driving
         self._log = log                     # log(message): how far a phone got
         self._last_logged = (None, 0.0)
+        self.players = pads.Players(on_players, self.log)
         self.on_status = on_status          # on_status(url or None, message)
         self.url = None                     # known once a port is ours
         # Selector rather than Windows' default Proactor loop: it shrugs off
@@ -163,7 +166,7 @@ class WebBridge:
         self.loop = asyncio.SelectorEventLoop()
         self.httpd = None
         self.guide = None                   # the plain http server
-        self._peer = None
+        self._peers = {}                    # "wheel" or a player's key -> peer
         self._stopped = False
         self.build = ""
         self.failed = False                 # receiver.Presence tries again
@@ -253,29 +256,59 @@ class WebBridge:
         if self.loop.is_running():
             try:
                 asyncio.run_coroutine_threadsafe(
-                    self._close_peer(), self.loop).result(timeout=2)
+                    self._close_peers(), self.loop).result(timeout=2)
             except Exception:
                 pass
             self.loop.call_soon_threadsafe(self.loop.stop)
+        self.players.close()
 
-    async def _close_peer(self):
-        peer, self._peer = self._peer, None
-        if peer is not None:
+    async def _close_peers(self):
+        peers, self._peers = self._peers, {}
+        for peer in peers.values():
             await peer.close()
 
+    def why_not(self, key: str, pad: bool):
+        """None if this phone could connect now, else the reason (see Busy)."""
+        if pad:
+            return self.players.why_not(key)
+        return None if self.seat.free_for(key) else "wheel"
+
     def answer(self, offer: dict, client_ip: str) -> dict:
-        """Called on an HTTP thread. Raises Busy if someone else is driving."""
+        """Called on an HTTP thread. Raises Busy if there is no place."""
         key = seat_key(offer["id"])
+        if offer.get("pad") is True:
+            return self._answer_player(offer, client_ip, key)
         if not self.seat.claim(key):
-            raise Busy
+            raise Busy("wheel")
+        self.players.leave(key)         # it may have come from the pitch
         try:
-            return asyncio.run_coroutine_threadsafe(
-                self._answer(offer, client_ip, key), self.loop).result(timeout=10)
+            return self._on_loop(self._answer(offer, client_ip, key))
         except Exception:
             self.seat.release(key)      # a failed attempt must not hold it
             raise
 
-    async def _answer(self, offer: dict, client_ip: str, key: str) -> dict:
+    def _answer_player(self, offer: dict, client_ip: str, key: str) -> dict:
+        try:
+            number, visit = self.players.join(key)
+        except pads.Full:
+            raise Busy("full")
+        except pads.NoDriver as exc:
+            self.log(f"no controller for {client_ip}: {exc}")
+            raise Busy("driver")
+        self.seat.release(key)          # it may have come from the wheel
+        try:
+            reply = self._on_loop(self._answer(offer, client_ip, key, visit))
+        except Exception:
+            self.players.leave(key, visit)
+            raise
+        return {**reply, "player": number}
+
+    def _on_loop(self, work):
+        return asyncio.run_coroutine_threadsafe(work, self.loop).result(timeout=10)
+
+    async def _answer(self, offer: dict, client_ip: str, key: str, visit=None) -> dict:
+        """visit: from Players.join for a phone that is a controller, or None
+        for one that is the wheel."""
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
         if "m=application" not in offer["sdp"]:
@@ -286,6 +319,73 @@ class WebBridge:
         # both ends are on the same network.
         peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
 
+        role = "wheel" if visit is None else key
+        if visit is None:
+            close_out = self._wheel(peer, client_ip, key)
+        else:
+            close_out = self._player(peer, client_ip, key, visit)
+
+        @peer.on("connectionstatechange")
+        async def on_state():
+            self.log(f"{client_ip} link {peer.connectionState}")
+            if peer.connectionState == "connected":
+                # A player is shown on the laptop by number, and the QR code
+                # stays up for the next friend.
+                self.progress("connected" if visit is None else "left", client_ip)
+            elif (visit is None and peer.connectionState == "closed"
+                    and self._peers.get(role) in (peer, None)):
+                self.progress("left", client_ip)
+            if peer.connectionState == "failed":
+                await peer.close()
+            if peer.connectionState == "closed":
+                close_out()
+
+        try:
+            await peer.setRemoteDescription(description)
+            await peer.setLocalDescription(await peer.createAnswer())
+        except Exception:
+            await peer.close()
+            close_out()
+            raise
+        # The place is ours, so any older connection is this phone's own, or
+        # belongs to one that went silent.
+        previous, self._peers[role] = self._peers.get(role), peer
+        if previous is not None:
+            asyncio.ensure_future(previous.close())
+        return {"type": peer.localDescription.type, "sdp": peer.localDescription.sdp,
+                "build": self.build}
+
+    def _player(self, peer, client_ip, key, visit):
+        """Feeds a phone's messages to its own Xbox controller."""
+        newest = 0
+
+        @peer.on("datachannel")
+        def on_datachannel(channel):
+            @channel.on("message")
+            def on_message(message):
+                nonlocal newest
+                if not isinstance(message, str):
+                    return
+                if message.startswith("x"):
+                    try:
+                        seq, state = pads.parse(message)
+                    except ValueError:
+                        return
+                    if seq > newest:            # else overtaken on the way
+                        newest = seq
+                        self.players.feed(key, visit, state)
+                elif message.startswith("p"):
+                    channel.send(message if self.players.has(key, visit) else "b")
+                elif message == "q":
+                    self.players.leave(key, visit)
+
+        def closed():
+            if self._peers.get(key) is peer:
+                del self._peers[key]
+        return closed
+
+    def _wheel(self, peer, client_ip, key):
+        """Passes a phone's messages on to the receiver, and so to vJoy."""
         # A new socket per connection, so the receiver sees a new peer and
         # starts its sequence check afresh. Sharing one would make it discard
         # a reloaded page's packets as stale. This machine's LAN address
@@ -325,32 +425,7 @@ class WebBridge:
                 except OSError:
                     pass                        # the next packet is ms away
 
-        @peer.on("connectionstatechange")
-        async def on_state():
-            self.log(f"{client_ip} link {peer.connectionState}")
-            if peer.connectionState == "connected":
-                self.progress("connected", client_ip)
-            elif peer.connectionState == "closed" and self._peer in (peer, None):
-                self.progress("left", client_ip)
-            if peer.connectionState == "failed":
-                await peer.close()
-            if peer.connectionState == "closed":
-                close_out()
-
-        try:
-            await peer.setRemoteDescription(description)
-            await peer.setLocalDescription(await peer.createAnswer())
-        except Exception:
-            await peer.close()
-            close_out()
-            raise
-        # The seat is ours, so any older connection is this phone's own, or
-        # belongs to one that went silent.
-        previous, self._peer = self._peer, peer
-        if previous is not None:
-            asyncio.ensure_future(previous.close())
-        return {"type": peer.localDescription.type, "sdp": peer.localDescription.sdp,
-                "build": self.build}
+        return close_out
 
 
 class _Server(ThreadingHTTPServer):
@@ -393,16 +468,20 @@ def _make_handler(bridge, page):
             if self.path.split("?")[0] == "/":
                 bridge.log(f"{self.client_address[0]} opened the page")
                 bridge.progress("opened", self.client_address[0])
-                self._reply(200, page, "text/html; charset=utf-8")
+                # A friend joining a football game should land on its controls.
+                hint = b"football" if bridge.players.playing() else b""
+                self._reply(200, page.replace(b"__LAYOUT__", hint), "text/html; charset=utf-8")
             elif self.path == "/ok":        # hello.html: already accepted?
                 self._reply(200)
             elif self.path.startswith("/seat/"):    # a waiting phone asking
+                page_id, _, query = self.path[6:].partition("?")
                 try:
-                    free = bridge.seat.free_for(seat_key(self.path[6:]))
+                    why = bridge.why_not(seat_key(page_id), query == "pad")
                 except ValueError:
                     self._reply(400)
                     return
-                self._reply(200, json.dumps({"free": free}).encode(), "application/json")
+                self._reply(200, json.dumps({"free": why is None, "why": why}).encode(),
+                            "application/json")
             else:
                 self._reply(404)
 
@@ -419,9 +498,9 @@ def _make_handler(bridge, page):
             try:
                 offer = json.loads(self.rfile.read(int(length)))
                 reply = bridge.answer(offer, self.client_address[0])
-            except Busy:
-                bridge.log(f"{self.client_address[0]} is waiting for the wheel")
-                self._reply(409, b"another phone is driving")
+            except Busy as exc:
+                bridge.log(f"{self.client_address[0]} is waiting: {exc}")
+                self._reply(409, str(exc).encode())
                 return
             except Exception as exc:
                 bridge.log(f"{self.client_address[0]} could not connect: {exc!r}")

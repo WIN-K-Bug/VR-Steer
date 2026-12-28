@@ -113,6 +113,25 @@ program; the phone says so if you press one too early. If you changed these keys
 change them back or edit `KEYS` in `pc/game_keys.py`. Truck keeps its own steering feel, slower
 than Racing by default.
 
+### Football layout, up to four phones (phone web page)
+
+Pick **Football** for EA SPORTS FC 26 or any other game that takes Xbox controllers. Each phone is a
+controller of its own, so friends can scan the same QR code and play together on one PC. The phone
+and the *Connect a phone* page both show who is which player.
+
+| On the phone | Xbox | On the phone | Xbox |
+|---|---|---|---|
+| Move (stick appears under the thumb) | Left stick | Pass / Contain | `A` |
+| Push past the ring, or **Sprint** | `RT` | Shoot / Tackle | `B` |
+| Shield / Jockey | `LT` | Cross / Slide | `X` |
+| Send run / Switch | `LB` | Through / Keeper | `Y` |
+| Finesse / 2nd press | `RB` | Skills | Right stick |
+
+This needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver on the PC, not
+vJoy. A locked phone keeps its controller for two minutes, so the game is not interrupted. A phone
+whose page is closed gives its place up after 20 seconds, or at once if someone is waiting. EA does
+not say whether its anti-cheat accepts virtual controllers, so prefer offline Kick Off.
+
 The six centre buttons are **held**, like the buttons on a real wheel: down while your thumb is
 on them, up when it lifts. The labels are just the assignments most people reach for first —
 they are plain joystick buttons 3–8, so bind them to whatever your game needs.
@@ -297,6 +316,7 @@ The details, and why each of those exists, are in
 ## Requirements
 
 - **Windows** PC (the receiver and vJoy are Windows-only)
+- **ViGEmBus** driver, only for the football layout
 - **vJoy** driver — bundled with the installer, or
   [download separately](https://sourceforge.net/projects/vjoystick/)
 - **Android 7.0+** phone with a gyroscope, or an **iPhone**, on the same WiFi as the PC

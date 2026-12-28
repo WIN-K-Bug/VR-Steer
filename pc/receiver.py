@@ -524,6 +524,9 @@ class ConsoleObserver:
     def on_web(self, url, message):
         print(f"\n{message}")
 
+    def on_players(self, players):
+        """The football players whose phone is connected, by number."""
+
     def on_phone(self, stage, phone):
         """A phone opening the web app got this far: see connect_page.Progress."""
 
@@ -750,7 +753,8 @@ def start_web_bridge(ip, pc_name, observer, seat):
         import web_bridge
         bridge = web_bridge.WebBridge(ip, pc_name, UDP_PORT, observer.on_web, seat,
                                       log=observer.on_network,
-                                      progress=observer.on_phone)
+                                      progress=observer.on_phone,
+                                      on_players=observer.on_players)
         bridge.start()
         return bridge
     except Exception as exc:
